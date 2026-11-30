@@ -1,0 +1,160 @@
+
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1.0">
+
+    <title>LIAR GAME</title>
+
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            background: #101522;
+            color: white;
+            font-family: Arial, sans-serif;
+            text-align: center;
+            padding: 50px 20px;
+        }
+
+        .container {
+            max-width: 800px;
+            margin: auto;
+            background: #1c2437;
+            border-radius: 12px;
+            padding: 40px;
+        }
+
+        h1 {
+            letter-spacing: 5px;
+        }
+
+        #roomNumber {
+            color: #a9b5cc;
+        }
+    </style>
+</head>
+
+<body>
+
+    <div class="container">
+
+        <h1>LIAR GAME</h1>
+
+        <p id="roomNumber"></p>
+
+        <h2>게임이 시작되었습니다!</h2>
+
+        <p>게임 화면 준비 중...</p>
+
+    </div>
+
+    <script>
+
+        const params =
+            new URLSearchParams(window.location.search);
+
+        const roomId = params.get("roomId");
+
+        let leaving = false;
+
+        document.getElementById("roomNumber").textContent =
+            "방 번호: " + roomId;
+
+
+        // 게임 도중 퇴장
+        async function leaveGame() {
+
+            if (leaving) return;
+
+            if (!confirm(
+                "정말 게임에서 나가시겠습니까?"
+            )) {
+                return;
+            }
+
+            leaving = true;
+
+            try {
+
+                const response = await fetch(
+                    `/rooms/${roomId}/leave`,
+                    {
+                        method: "POST"
+                    }
+                );
+
+                if (!response.ok) {
+                    throw new Error("퇴장 실패");
+                }
+
+                window.location.replace("/lobby.html");
+
+            } catch (error) {
+
+                leaving = false;
+
+                alert(error.message);
+            }
+        }
+
+
+        // 정상적인 게임 종료 후 대기실 복귀
+        function returnToWaitingRoom() {
+
+            if (leaving) return;
+
+            leaving = true;
+
+            window.location.replace(
+                `/waitingRoom.html?roomId=${roomId}`
+            );
+        }
+
+
+        // 브라우저 뒤로가기 처리
+        function setupBackNavigation() {
+
+            history.pushState(
+                null,
+                "",
+                window.location.href
+            );
+
+            window.addEventListener("popstate", () => {
+
+                history.pushState(
+                    null,
+                    "",
+                    window.location.href
+                );
+
+                if (!leaving) {
+                    leaveGame();
+                }
+            });
+        }
+
+
+        // 최초 실행
+        if (!roomId ||
+            !/^[1-9]\d*$/.test(roomId)) {
+
+            alert("잘못된 방 번호입니다.");
+
+            window.location.replace("/lobby.html");
+
+        } else {
+
+            setupBackNavigation();
+        }
+
+    </script>
+
+</body>
+</html>

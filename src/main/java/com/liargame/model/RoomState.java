@@ -1,5 +1,5 @@
 package com.liargame.model;
 
-public class RoomState {
-
+public enum RoomState {
+	PLAYING, WAITING
 }
