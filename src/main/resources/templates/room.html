@@ -23,8 +23,7 @@
             font-family: Arial, "Malgun Gothic", sans-serif;
         }
 
-        button,
-        input {
+        button, input {
             font: inherit;
         }
 
@@ -65,8 +64,7 @@
             padding: 30px;
         }
 
-        .top-line,
-        .progress-line {
+        .top-line, .progress-line {
             display: flex;
             justify-content: space-between;
             align-items: center;
@@ -95,7 +93,7 @@
 
         #game-info p {
             flex: 1;
-            min-width: 170px;
+            min-width: 150px;
             margin: 0;
         }
 
@@ -132,13 +130,9 @@
         }
 
         .center-screen {
-            min-height: 350px;
-            padding: 45px 15px;
+            min-height: 250px;
+            padding: 35px 15px;
             text-align: center;
-        }
-
-        .center-screen h1 {
-            margin-bottom: 25px;
         }
 
         .chat-layout {
@@ -147,8 +141,7 @@
             gap: 18px;
         }
 
-        .player-panel,
-        #chat-log {
+        .player-panel, #chat-log {
             border-radius: 6px;
             background: #f4f4f4;
             color: #202124;
@@ -179,6 +172,20 @@
             font-weight: bold;
         }
 
+        #player-list li.died {
+            color: #888;
+        }
+
+        #player-list li.revealed {
+            color: #b13b3b;
+        }
+
+        .player-status {
+            display: block;
+            font-size: 12px;
+            margin-top: 5px;
+        }
+
         #chat-log {
             height: 350px;
             overflow-y: auto;
@@ -194,6 +201,11 @@
 
         .chat-entry.mine strong {
             color: #2857a1;
+        }
+
+        .chat-entry.system {
+            color: #777;
+            font-size: 14px;
         }
 
         #chat-form {
@@ -252,8 +264,7 @@
             margin: 30px auto 0;
         }
 
-        #guess-submit,
-        #vote-submit {
+        #guess-submit, #vote-submit {
             min-width: 220px;
         }
 
@@ -265,24 +276,15 @@
             margin-top: 40px;
         }
 
-        #result-message {
+        #result-message, #result-details {
             line-height: 1.8;
             white-space: pre-wrap;
             overflow-wrap: anywhere;
         }
 
-        #result-details {
-            line-height: 1.8;
-        }
-
         @media (max-width: 700px) {
             #game-page {
                 padding: 18px;
-            }
-
-            #game-info {
-                padding: 18px;
-                gap: 16px;
             }
 
             .chat-layout {
@@ -302,15 +304,12 @@
             #vote-candidates {
                 grid-template-columns: 1fr;
             }
-
-            #chat-send {
-                padding: 12px;
-            }
         }
     </style>
 
     <script src="/js/socket.js" defer></script>
     <script src="/js/game.js" defer></script>
+    <script src="/js/vote.js" defer></script>
 </head>
 
 <body>
@@ -325,7 +324,7 @@
             </span>
         </div>
 
-        <section id="game-info" aria-label="내 게임 정보" hidden>
+        <section id="game-info" hidden>
             <p>
                 카테고리
                 <strong id="category">-</strong>
@@ -339,6 +338,11 @@
             <p id="role-area">
                 직업
                 <strong id="role">-</strong>
+            </p>
+
+            <p>
+                상태
+                <strong id="my-status">참여 중</strong>
             </p>
         </section>
 
@@ -363,39 +367,41 @@
     <!-- 시작 대기 -->
     <section id="waiting-screen" class="center-screen">
         <h1>게임 시작 대기</h1>
-        <p>방장이 게임을 시작하면 화면이 전환됩니다.</p>
+        <p>게임 시작 정보를 기다리고 있습니다.</p>
     </section>
 
-    <!-- 발언 -->
-    <section id="chat-screen" hidden>
+    <!-- 참가자 목록 및 채팅 -->
+    <section id="game-log-panel" hidden>
         <div class="chat-layout">
             <aside class="player-panel">
                 <h2>참가자</h2>
                 <ul id="player-list"></ul>
+
                 <p id="player-list-note" class="muted">
-                    받은 참가자 정보부터 표시합니다.
+                    참가자 정보를 불러오는 중입니다.
                 </p>
             </aside>
 
-            <section aria-label="게임 채팅">
+            <section>
                 <div id="chat-log"
                      role="log"
                      aria-live="polite"></div>
 
-                <form id="chat-form">
-                    <input id="chat-input"
-                           type="text"
-                           aria-label="발언 내용"
-                           placeholder="본인 차례에 입력해주세요"
-                           autocomplete="off"
-                           disabled>
+                <section id="chat-screen" hidden>
+                    <form id="chat-form">
+                        <input id="chat-input"
+                               type="text"
+                               placeholder="본인 차례에 입력해주세요"
+                               autocomplete="off"
+                               disabled>
 
-                    <button id="chat-send"
-                            type="submit"
-                            disabled>
-                        전송
-                    </button>
-                </form>
+                        <button id="chat-send"
+                                type="submit"
+                                disabled>
+                            전송
+                        </button>
+                    </form>
+                </section>
             </section>
         </div>
     </section>
@@ -404,6 +410,7 @@
     <section id="vote-screen"
              class="center-screen"
              hidden>
+
         <h1>라이어로 의심되는 사람을 선택해주세요.</h1>
 
         <form id="vote-form">
@@ -418,24 +425,12 @@
 
         <p id="vote-status"></p>
     </section>
-	
-	<!-- 투표 결과 -->
-	<section id="vote-result-screen"
-	         class="center-screen"
-	         hidden>
-
-	    <h1>투표 결과</h1>
-
-	    <p>최다 득표자</p>
-	    <h2 id="vote-result-player">-</h2>
-
-	    <p id="vote-result-message"></p>
-	</section>
 
     <!-- 정답 추측 -->
     <section id="guess-screen"
              class="center-screen"
              hidden>
+
         <h1>라이어의 제시어 추측</h1>
 
         <p>
@@ -446,7 +441,9 @@
         <p id="guess-status"></p>
 
         <form id="guess-form" hidden>
-            <label for="guess-input">시민의 제시어</label>
+            <label for="guess-input">
+                시민의 제시어
+            </label>
 
             <input id="guess-input"
                    type="text"
@@ -466,6 +463,7 @@
     <section id="result-screen"
              class="center-screen"
              hidden>
+
         <h1 id="result-title">게임 종료</h1>
 
         <p id="result-message"></p>
@@ -474,23 +472,22 @@
         <div id="result-actions"
              class="result-actions"
              hidden>
+
             <button id="replay-button"
                     type="button"
-                    disabled
-                    title="다시하기 요청 연결 후 사용할 수 있습니다.">
+                    disabled>
                 다시하기
             </button>
 
             <button id="leave-button"
                     type="button"
-                    disabled
-                    title="방 퇴장 요청 연결 후 사용할 수 있습니다.">
-                메인으로
+                    disabled>
+                종료하기
             </button>
         </div>
 
         <p id="result-action-note" class="muted" hidden>
-            다시하기·방 퇴장 기능은 서버 연결 후 사용할 수 있습니다.
+            결과 선택 기능은 서버 연결 후 사용할 수 있습니다.
         </p>
     </section>
 

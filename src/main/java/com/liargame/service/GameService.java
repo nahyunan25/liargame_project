@@ -16,7 +16,10 @@ import com.liargame.model.GamePhase;
 import com.liargame.model.Player;
 import com.liargame.model.PlayerStatus;
 import com.liargame.model.Role;
+import com.liargame.model.Room;
+import com.liargame.model.RoomState;
 import com.liargame.repository.GameRepository;
+import com.liargame.model.GuessResult;
 
 @Service
 public class GameService {
@@ -26,15 +29,21 @@ public class GameService {
 	private ChatService chatService;
 	private PickRandom pickRandom;
 	private GameMessenger messenger;
+	private VoteService voteService;
+	private LiarService liarService;
+	private final RoomService roomService;
 	private final Map<Integer, TurnTimer> timers = new ConcurrentHashMap<>();
-
+	
 	public GameService(GameRepository gameRepository, RoleAssigner roleAssigner, ChatService chatService,
-			PickRandom pickRandom, GameMessenger messenger) {
+			PickRandom pickRandom, GameMessenger messenger, RoomService roomService) {
 		this.gameRepository = gameRepository;
 		this.roleAssigner = roleAssigner;
 		this.chatService = chatService;
 		this.pickRandom = pickRandom;
 		this.messenger = messenger;
+		this.roomService = roomService;
+		this.voteService = new VoteService(messenger);
+		this.liarService = new LiarService(messenger);
 	}
 
 	public void setGame(Game game) throws SQLException {
@@ -50,7 +59,7 @@ public class GameService {
 			game.setFoolKeyword(pickRandom.pickOtherKeyword(selected));
 		}
 
-		// TODO: LiarService에서 해당 게임 기록 초기화
+		liarService.setLiarManager(game.getLiars(), game.getKeyword());
 	}
 
 	private List<Player> getAlivePlayers(Game game) {
@@ -63,17 +72,9 @@ public class GameService {
 	}
 
 	private boolean isLiarWinByCount(Game game) {
-
-		int liarCount = 0;
-		for (int i = 0; i < game.getLiars().size(); i++) {
-			Player liar = game.getLiars().get(i);
-
-			if (liar.getStatus() == PlayerStatus.ALIVE) {
-				liarCount++;
-			}
-
-		}
+		int liarCount = liarService.remainingLiarCount();
 		int citizenCount = getAlivePlayers(game).size() - liarCount;
+		
 		return liarCount > 0 && citizenCount == liarCount;
 	}
 
@@ -142,7 +143,6 @@ public class GameService {
 
 		messenger.broadcast(game.getRoomId(), "GAME_RESULT", Map.of("winner", winner.name(), "liarIds", liarIds,
 				"keyword", game.getKeyword(), "message", "==== 게임 종료 ====\n" + resultMessage));
-		// TODO: Roomservice 연결 후 방을 대기 상태로 변경
 
 		for (int i = 0; i < game.getPlayers().size(); i++) {
 			Player player = game.getPlayers().get(i);
@@ -150,19 +150,90 @@ public class GameService {
 
 			messenger.sendTo(player, "REMAIN_CHOICE", game.getRoomId(), Map.of("message", "다시하기 또는 종료하기를 선택해주세요."));
 			// TODO: GameController의 다시하기, 종료하기 요청 처리 연결
-			// TODO: 다시 하기 선택시 Player의 역할, 생존 상태 초기화, choosingRemain 해제
-			// TOOD: 종료하기 선택 시 RoomService의 방 퇴장 처리 연결
+		}
+		
+		try {
+			roomService.returnToWaiting(game.getRoomId());
+		} catch(SQLException e) {
+			e.printStackTrace();
+		}
+	}
+	
+	public void handleRemain(Integer roomId, Player player) {
+		if(roomId == null) {
+			return;
+		}
+		Game game = gameRepository.findByRoomId(roomId);
+		
+		if(game == null) {
+			return;
+		}
+		
+		synchronized(game) {
+			if(!game.getPlayers().contains(player)) {
+				return;
+			}
+			
+			if(game.getPhase() != GamePhase.RESULT) {
+				return;
+			}
+			
+			if(!player.isChoosingRemain()) {
+				return;
+			}
+			
+			player.resetForNewGame();
+			player.setChoosingRemain(false);
+			
+			messenger.sendTo(player, "PHASE", roomId, Map.of("phase", "WAITING"));
+			messenger.sendTo(player, "NOTICE", roomId, Map.of("message", "대기실로 이동했습니다."));
 		}
 	}
 
+	public void handleLeave(Integer roomId, Player player) {
+		if(roomId == null) {
+			return; 
+		}
+		
+		Game game = gameRepository.findByRoomId(roomId);
+		
+		if(game == null) {
+			return;
+		}
+		
+		synchronized(game) {
+			if(!game.getPlayers().contains(player)) {
+				return;
+			}
+			
+			if(game.getPhase() != GamePhase.RESULT) {
+				return;
+			}
+			
+			if(!player.isChoosingRemain()) {
+				return;
+			}
+			
+			try {
+				roomService.leaveRoom(roomId, player);
+			} catch(SQLException e) {
+				e.printStackTrace();
+				return;
+			}
+			
+			player.resetForNewGame();
+			player.setChoosingRemain(false);
+			
+			if(roomService.getRoom(roomId) == null) {
+				removeGame(roomId);
+			}
+		}
+	}
 	public void startTurn(Game game) {
 		Player player = chatService.getTurnPlayer(game);
 
 		startTimer(game, GameConfig.CHAT_TIME);
 		
-		// TODO: 방 관리 코드 통합 후 방별 Player 번호 적용
-	    // 현재 getId()는 서버 전체에서 부여된 ID를 사용함.
-	    // 발언, 채팅, 투표, 결과 화면에 방별 번호 적용 필요.
 		String turnMessage = "Player" + player.getId() + "의 차례입니다.(" + GameConfig.CHAT_TIME + "초)";
 
 		messenger.broadcast(game.getRoomId(), "TURN_START",
@@ -196,8 +267,17 @@ public class GameService {
 		}
 	}
 
-	// TODO: RoomService 다시하기 선택 완료 여부 확인 후 호출
-	// TODO: 게임 시작 시 최신 참가자 목록과 WAITING 상태의 Game 전달
+	public void startGame(int roomId) {
+		Room room = roomService.getRoom(roomId);
+		
+		if(room == null) {
+			return;
+		}
+		
+		Game game = new Game(roomId, room.getGameMode(), room.getDifficulty(), room.getPlayers());
+		startGame(game);
+	}
+	
 	public void startGame(Game game) {
 		synchronized (game) {
 			if (game.getPhase() != GamePhase.WAITING) {
@@ -209,8 +289,12 @@ public class GameService {
 			} catch (SQLException e) {
 				e.printStackTrace();
 
-				// TODO: RoomService를 통해 해당 방을 대기 상태로 변경
-
+				try {
+					roomService.returnToWaiting(game.getRoomId());
+				} catch(SQLException ex) {
+					ex.printStackTrace();
+				}
+				
 				changePhase(game, GamePhase.WAITING);
 
 				messenger.broadcast(game.getRoomId(), "ERROR", Map.of("message", "제시어를 불러오지 못했습니다. 다시 시작해주세요."));
@@ -226,9 +310,7 @@ public class GameService {
 			}
 			messenger.broadcast(game.getRoomId(), "GAME_START",
 					Map.of("playerIds", playerIds, "gameMode", game.getGameMode().name()));
-			messenger.broadcast(game.getRoomId(), "NOTICE",
-					Map.of("message", "이번 게임의 라이어는 " + game.getLiars().size() + "명입니다."));
-
+			liarService.announceLiarCount(game.getRoomId());
 			game.setRound(0);
 			nextRound(game);
 		}
@@ -301,7 +383,7 @@ public class GameService {
 			}
 		}
 
-		// TODO: VoteService에 해당 게임의 투표자 후보 목록 전달 및 투표 기록 초기화
+		voteService.startVote(voters, candidates);
 		changePhase(game, GamePhase.VOTING);
 
 		List<Integer> candidateIds = new ArrayList<>();
@@ -363,11 +445,13 @@ public class GameService {
 				return;
 			}
 
-			// TODO: VoteService에서 중복 투표, 자기 투표, 후보 여부 검사 및 투표 저장
-			// TODO: VoteService에서 해당 게임의 전체 투표 완료 여부 확인
-			// TODO: 해당 방에 전체 투표 완료 안내 전송
-			// TODO: VoteService에서 최다 득표자 목록을 가져와 voteEnd로 전달
-			// TODO: 투표 저장 성공 시 해당 플레이어에게 투표 완료 응답 전송
+			voteService.handleVote(voter, targetId.intValue());
+			
+			if(voteService.isAllVoted()) {
+				messenger.broadcast(roomId, "NOTICE", Map.of("message", "모든 플레이어가 투표를 완료했습니다."));
+				
+				voteEnd(game,voteService.getTopVoted());
+			}
 
 		}
 	}
@@ -405,15 +489,24 @@ public class GameService {
 				messenger.sendTo(player, "ERROR", roomId, Map.of("message", "정답을 입력해주새요."));
 				return;
 			}
-
-			// TODO: LiarService에서 해당 플레이어의 정답 입력 여부 확인
-			// TODO: 이미 입력했으면 개인 안내 전송 후 종료
-			// TODO: 중복 입력이 아니면 해당 방에 추측 내용 전송
-			// TODO: LiarService에서 입력 기록 저장 및 정답 판정
-			// TODO: LIAR_WIN이면 finishGame(game, Role.LIAR) 호출
-			// TODO: CITIZEN_WIN이면 finishGame(game, Role.CITIZEN) 호출
-			// TODO: WAITING이면 다른 라이어의 답을 기다리는 안내 전송
-			// TODO: 정답 입력 받으면 해당 플레이어에게 완료 응답 전송
+			
+			if(liarService.hasGuessed(player)) {
+				messenger.sendTo(player, "ERROR", roomId, Map.of("message", "이미 정답을 입력했습니다."));
+				return;
+			}
+			
+			messenger.broadcast(roomId, "NOTICE", Map.of("message", "Player" + player.getId() + "의 추측: " + answer));
+			
+			GuessResult result = liarService.handleLiarGuess(player, answer);
+			messenger.sendTo(player, "GUESS_ACCEPTED", roomId, Map.of("message", "정답을 입력하였습니다."));
+			
+			if(result == GuessResult.LIAR_WIN) {
+				finishGame(game,Role.LIAR);
+			} else if (result == GuessResult.CITIZEN_WIN) {
+				finishGame(game, Role.CITIZEN);
+			} else {
+				messenger.broadcast(roomId, "NOTICE", Map.of("message", "오답입니다. 다른 라이어의 답을 기다리는 중입니다."));
+			}
 		}
 	}
 
@@ -424,23 +517,29 @@ public class GameService {
 
 	private void startVoteResult(Game game, List<Player> topVoted) {
 		if (topVoted.size() != 1) {
-			messenger.broadcast(game.getRoomId(), "NOTICE", Map.of("message", "동률. 다음 라운드 진행"));
-			// TODO: 동률도 VOTE_RESULT로 안내하고 결과 표시 후 다음 라운드 진행
+			messenger.broadcast(game.getRoomId(), "VOTE_RESULT", Map.of("message", "동률. 다음 라운드 진행"));
 			nextRound(game);
 			return;
 		}
 
 		Player target = topVoted.get(0);
+		
 		messenger.broadcast(game.getRoomId(), "NOTICE", Map.of("message", "최다 득표자: Player" + target.getId()));
 
-		// TODO: LiarService에서 지목된 플레이어의 라이어 여부 판정
-		// TODO: 라이어면 해당 방에 라이어 발각 안내 전송
-		// TODO: LiarService에서 발각 상태 변경 및 발각 기록 저장
-		// TODO: 모든 라이어가 발각됐으면 startLiarGuessing(game) 호출
-		// TODO: 발각되지 않은 라이어가 남았으면 nextRound(game) 호출
-		// TODO: 시민이면 시민 안내 전송 후 DIED로 변경하고 nextRound(game) 호출
-		// TODO: LiarService 판정 후 VOte_result로 targetId와 결과 안내 message 전달
-		// TODO: 투표 결과 표시 후 다음 라은드 또는 정답 추측 단계 진행
+		if(liarService.isLiar(target)) {
+			messenger.broadcast(game.getRoomId(), "VOTE_RESULT", Map.of("targetId", target.getId(),"status","REVEALED_LIAR", "message", "Player" + target.getId() + "은(는) 라이어였습니다."));
+			
+			if(liarService.reveal(target)) {
+				startLiarGuessing(game);
+			}else {
+				nextRound(game);
+			}
+
+		} else {
+			messenger.broadcast(game.getRoomId(), "VOTE_RESULT", Map.of("targetId", target.getId(), "status", "DIED", "message", "Player" + target.getId() + "은(는) 시민이었습니다."));
+			target.setStatus(PlayerStatus.DIED);
+			nextRound(game);
+		}
 
 	}
 
@@ -466,8 +565,9 @@ public class GameService {
 
 			case VOTING:
 				messenger.broadcast(game.getRoomId(), "NOTICE", Map.of("message", "투표 시간 종료!"));
-				// TODO: VoteService에서 해당 게임의 최다 득표자 목록을 가져와 voteEnd(game, 최다 득표자 목록) 호출
+				voteEnd(game,voteService.getTopVoted());
 				break;
+				
 
 			case LIAR_GUESSING:
 				messenger.broadcast(game.getRoomId(), "NOTICE", Map.of("message", "정답 시간 종료!"));
