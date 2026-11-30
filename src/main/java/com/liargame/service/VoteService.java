@@ -45,7 +45,7 @@ public class VoteService {
 		}
 		
 		votes.put(voter, target);
-		messenger.sendTo(voter, "NOTICE", null, Map.of("message", "투표를 완료하였습니다."));
+		messenger.sendTo(voter, "VOTE_ACCEPTED", null, Map.of("message", "투표를 완료하였습니다."));
 		
 		
 		//콘솔에서만 누가 누구 투표했는지 보이게하기
