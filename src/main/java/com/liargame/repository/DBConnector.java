@@ -1,15 +1,21 @@
 package com.liargame.repository;
 
 import java.sql.Connection;
-import java.sql.DriverManager;
 import java.sql.SQLException;
+import javax.sql.DataSource;
 
+import org.springframework.stereotype.Component;
+
+
+@Component  //Spring에게 "이 클래스는 서버 전체에 하나만 만들어서 필요한 곳에 넣어줘"라고 알려준다.
 public class DBConnector {
-	private static final String URL = "jdbc:mysql://localhost:3306/liargame"; // ip 확인 후 수정
-	private static final String USER = "liargame_user";
-	private static final String PASS = ""; // 공유한 비밀번호 추가
+    private final DataSource dataSource;
 
-	public Connection getConnection() throws SQLException {
-		return DriverManager.getConnection(URL, USER, PASS);
-	}
+    public DBConnector(DataSource dataSource) {
+        this.dataSource = dataSource;
+    }
+
+    public Connection getConnection() throws SQLException {
+        return dataSource.getConnection();
+    }
 }
