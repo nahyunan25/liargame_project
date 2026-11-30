@@ -18,15 +18,12 @@ public class PlayerController {
 
     @PostMapping("/connect")
     public void connect(HttpSession session) {
-
         if (session.getAttribute("player") == null) {
-
-            Player player = new Player(1, false);
+            int playerId = playerCount.incrementAndGet();
+            Player player = new Player(playerId, false);
             session.setAttribute("player", player);
 
-            int count = playerCount.incrementAndGet();
-
-            System.out.println("플레이어 객체 생성 [" + count + "명]");
+            System.out.println("플레이어 객체 생성: Player" + playerId);
         }
     }
 }

@@ -536,7 +536,7 @@ function connectWebSocket() {
     stompClient = new StompJs.Client({
 
         brokerURL:
-            `${protocol}//${window.location.host}/ws`,
+            `${protocol}//${window.location.host}/ws-stomp`,
 
         reconnectDelay: 3000,
 

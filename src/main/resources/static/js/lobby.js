@@ -5,7 +5,8 @@
 
 let rooms = [];
 
-let lobbyStompClient = null;
+let lobbySocket = null;
+let lobbyReconnectTimer = null;
 let lobbyRefreshTimer = null;
 
 let loading = false;
@@ -120,7 +121,7 @@ function renderRooms(roomList) {
         const title = document.createElement("h3");
 
         title.textContent =
-            (isPublic ? "🔓 " : "🔒 ") + room.title;
+            (isPublic ? "" : "🔒 ") + room.title;
 
 
         // 게임 모드
@@ -531,33 +532,17 @@ async function joinRoom(room) {
 // 대기실 이동
 // ========================================
 
-async function moveToWaitingRoom(roomId) {
-
+function moveToWaitingRoom(roomId) {
     moving = true;
-
     stopLobbyPolling();
 
-
-    // 로비 WebSocket 연결 종료
-    try {
-
-        if (lobbyStompClient) {
-
-            await lobbyStompClient.deactivate();
-        }
-
-    } catch (error) {
-
-        console.error(
-            "로비 WebSocket 종료 오류:",
-            error
-        );
+    if (lobbyReconnectTimer !== null) {
+        clearTimeout(lobbyReconnectTimer);
+        lobbyReconnectTimer = null;
     }
 
-
-    // 대기실로 이동
-    window.location.href =
-        `/waitingRoom.html?roomId=${roomId}`;
+    lobbySocket?.close();
+    window.location.href = `/waitingRoom.html?roomId=${roomId}`;
 }
 
 
@@ -620,187 +605,45 @@ function stopLobbyPolling() {
 // ========================================
 
 function connectLobbyWebSocket() {
-
-    if (moving || lobbyStompClient?.active) {
-
+    if (moving || lobbySocket !== null || lobbyReconnectTimer !== null) {
         return;
     }
 
+    const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+    const socket = new WebSocket(`${protocol}//${window.location.host}/ws`);
+    lobbySocket = socket;
 
-    // STOMP 라이브러리 로딩 확인
-    if (typeof StompJs === "undefined") {
+    socket.addEventListener("open", () => {
+        if (moving) return;
 
-        setLobbyStatus(
-            "실시간 연결 실패 · 임시 갱신 중"
-        );
-
-        startLobbyPolling();
-
-        return;
-    }
-
-
-    const protocol =
-        window.location.protocol === "https:"
-            ? "wss:"
-            : "ws:";
-
-
-    lobbyStompClient = new StompJs.Client({
-
-        brokerURL:
-            `${protocol}//${window.location.host}/ws`,
-
-        reconnectDelay: 3000,
-
-        connectionTimeout: 5000,
-
-        heartbeatIncoming: 10000,
-
-        heartbeatOutgoing: 10000,
-
-
-        // ================= WebSocket 연결 성공 =================
-
-        onConnect: () => {
-
-            if (moving) return;
-
-            console.log("로비 WebSocket 연결 완료");
-
-            setLobbyStatus(
-                "● 연결됨",
-                true
-            );
-
-
-            // 로비 변경 이벤트 구독
-            lobbyStompClient.subscribe(
-
-                "/topic/lobby",
-
-                frame => {
-
-                    if (moving) return;
-
-                    try {
-
-                        const dto = JSON.parse(frame.body);
-
-                        handleLobbyEvent(dto);
-
-                    } catch (error) {
-
-                        console.error(
-                            "로비 이벤트 처리 오류:",
-                            error
-                        );
-                    }
-                }
-            );
-
-
-            // WebSocket 연결 성공 시 Polling 중단
-            stopLobbyPolling();
-
-
-            // 연결 또는 재연결 후 최신 방 목록 조회
-            loadRooms();
-        },
-
-
-        // ================= STOMP 오류 =================
-
-        onStompError: frame => {
-
-            if (moving) return;
-
-            console.error(
-                "로비 STOMP 오류:",
-                frame
-            );
-
-            setLobbyStatus(
-                "서버 연결 오류 · 임시 갱신 중"
-            );
-
-            startLobbyPolling();
-        },
-
-
-        // ================= WebSocket 오류 =================
-
-        onWebSocketError: error => {
-
-            if (moving) return;
-
-            console.error(
-                "로비 WebSocket 오류:",
-                error
-            );
-
-            setLobbyStatus(
-                "연결 오류 · 임시 갱신 중"
-            );
-
-            startLobbyPolling();
-        },
-
-
-        // ================= WebSocket 연결 종료 =================
-
-        onWebSocketClose: () => {
-
-            console.log("로비 WebSocket 연결 종료");
-
-            // 대기실 이동을 위한 정상 종료라면 무시
-            if (moving) return;
-
-            setLobbyStatus(
-                "서버 재연결 중..."
-            );
-
-            startLobbyPolling();
-        }
+        setLobbyStatus("● 연결됨", true);
+        loadRooms();
     });
 
-    lobbyStompClient.activate();
-}
+    socket.addEventListener("error", error => {
+        if (moving) return;
 
+        console.error("로비 WebSocket 오류:", error);
+        setLobbyStatus("연결 오류 · 방 목록 갱신 중");
+    });
+
+    socket.addEventListener("close", () => {
+        lobbySocket = null;
+        if (moving) return;
+
+        setLobbyStatus("서버 재연결 중 · 방 목록 갱신 중");
+        lobbyReconnectTimer = setTimeout(() => {
+            lobbyReconnectTimer = null;
+            connectLobbyWebSocket();
+        }, 3000);
+    });
+}
 
 // ========================================
 // 로비 변경 이벤트 처리
 // ========================================
 
-function handleLobbyEvent(dto) {
 
-    if (moving || !dto) {
-
-        return;
-    }
-
-    console.log(
-        "로비 이벤트 수신:",
-        dto
-    );
-
-    switch (dto.type) {
-
-        case "LOBBY_UPDATE":
-
-            // 방 목록에 변경 사항이 발생한 경우
-            loadRooms();
-
-            break;
-
-        default:
-
-            console.log(
-                "알 수 없는 로비 이벤트:",
-                dto.type
-            );
-    }
-}
 
 
 // ========================================
