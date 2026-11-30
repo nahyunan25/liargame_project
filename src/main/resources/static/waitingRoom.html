@@ -1,0 +1,108 @@
+
+<!DOCTYPE html>
+<html lang="ko">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1.0">
+
+    <title>라이어게임 대기실</title>
+
+    <link rel="stylesheet"
+          href="/css/waitingRoom.css">
+
+    <script src="https://cdn.jsdelivr.net/npm/@stomp/stompjs@7.2.0/bundles/stomp.umd.min.js"></script>
+
+    <script src="/js/waitingRoom.js" defer></script>
+</head>
+
+<body>
+
+    <main class="container">
+
+        <header>
+            <h1>LIAR GAME</h1>
+            <span id="roomState"></span>
+        </header>
+
+        <!-- 방 정보 -->
+        <section class="room-info">
+
+            <h2 id="roomTitle"></h2>
+            <p id="roomDetail"></p>
+
+        </section>
+
+        <!-- 참가자 목록 -->
+        <section>
+
+            <div class="section-header">
+
+                <h3>참가자 목록</h3>
+                <span id="playerCount"></span>
+
+            </div>
+
+            <div id="playerList"></div>
+
+        </section>
+
+        <!-- 대기실 채팅 -->
+        <section class="chat-section">
+
+            <h3>대기실 채팅</h3>
+
+            <p id="chatStatus">
+                채팅 서버 연결 중...
+            </p>
+
+            <div id="chatMessages"></div>
+
+            <div class="chat-input">
+
+                <input type="text"
+                       id="chatInput"
+                       maxlength="500"
+                       placeholder="메시지를 입력하세요."
+                       disabled>
+
+                <button id="sendButton"
+                        onclick="sendChat()"
+                        disabled>
+
+                    전송
+
+                </button>
+
+            </div>
+
+        </section>
+
+        <!-- 방 나가기 및 게임 시작 -->
+        <div class="actions">
+
+            <button class="leave-button"
+                    onclick="leaveRoom()">
+
+                방 나가기
+
+            </button>
+
+            <button id="startButton"
+                    onclick="startGame()"
+                    disabled>
+
+                게임 시작
+
+            </button>
+
+        </div>
+
+        <p id="startMessage"></p>
+
+    </main>
+
+</body>
+
+</html>
