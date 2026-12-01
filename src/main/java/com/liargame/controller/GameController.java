@@ -139,9 +139,6 @@ public class GameController extends TextWebSocketHandler {
 		Player player = sessionRegistry.remove(session);
 		if (player != null) {
 			messenger.log("연결 종료: Player" + player.getId());
-			// TODO: 게임 중 이탈 처리 (C와 정하기)
-			// 주의: 로비 → 대기실 → 게임으로 페이지를 옮길 때도 연결이 닫히므로,
-			//       여기서 바로 방에서 내보내면(roomService.disconnectPlayer) 안 됨
 		}
 	}
 }
