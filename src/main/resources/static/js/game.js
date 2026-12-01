@@ -680,7 +680,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
             if (!socketStarted) {
                 socketStarted = true;
-                LiarSocket.connect();
+                LiarSocket.connect(() => LiarSocket.send("JOIN_GAME", roomId));
             }
 
         } catch (error) {
