@@ -6,6 +6,7 @@ import java.util.Random;
 
 import org.springframework.stereotype.Service;
 
+import com.liargame.config.GameConfig;
 import com.liargame.model.Player;
 import com.liargame.model.Role;
 

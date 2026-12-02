@@ -7,15 +7,15 @@ import java.util.Random;
 import org.springframework.stereotype.Service;
 
 import com.liargame.dto.KeywordDto;
-import com.liargame.repository.KeywordDao;
+import com.liargame.repository.KeywordRepository;
 
 @Service
 public class PickRandom {
 	private Random random = new Random();
 
-	private KeywordDao keywordDao;
+	private KeywordRepository keywordDao;
 
-	public PickRandom(KeywordDao keywordDao) {
+	public PickRandom(KeywordRepository keywordDao) {
 		this.keywordDao = keywordDao;
 	}
 

@@ -1,4 +1,4 @@
-package com.liargame.service;
+package com.liargame.config;
 
 public class GameConfig {
 	// 인원

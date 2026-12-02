@@ -4,10 +4,12 @@ import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 import org.springframework.stereotype.Service;
 
+import com.liargame.config.GameConfig;
 import com.liargame.dto.KeywordDto;
 import com.liargame.messaging.GameMessenger;
 import com.liargame.model.Game;
@@ -19,6 +21,7 @@ import com.liargame.model.Role;
 import com.liargame.model.Room;
 import com.liargame.repository.GameRepository;
 import com.liargame.model.GuessResult;
+import com.liargame.messaging.SessionRegistry;
 
 @Service
 public class GameService {
@@ -31,10 +34,11 @@ public class GameService {
 	private final VoteService voteService;
 	private final LiarService liarService;
 	private final RoomService roomService;
+	private final SessionRegistry sessionRegistry;
 	private final Map<Integer, TurnTimer> timers = new ConcurrentHashMap<>();
 	
 	public GameService(GameRepository gameRepository, RoleAssigner roleAssigner, ChatService chatService,
-			PickRandom pickRandom, GameMessenger messenger, RoomService roomService, VoteService voteService, LiarService liarService) {
+			PickRandom pickRandom, GameMessenger messenger, RoomService roomService, VoteService voteService, LiarService liarService, SessionRegistry sessionRegistry) {
 		this.gameRepository = gameRepository;
 		this.roleAssigner = roleAssigner;
 		this.chatService = chatService;
@@ -43,6 +47,7 @@ public class GameService {
 		this.roomService = roomService;
 		this.voteService = voteService;
 		this.liarService = liarService;
+		this.sessionRegistry = sessionRegistry;
 	}
 
 	public void setGame(Game game) throws SQLException {
@@ -60,6 +65,43 @@ public class GameService {
 
 		liarService.setLiarManager(game);
 	}
+	
+
+	// 게임 화면 입장
+	// 대기실에서 방장이 시작 → RoomService가 GAME_START(STOMP) → 각자 게임 화면으로 이동
+	// → 게임 화면이 /ws에 접속해서 JOIN_GAME을 보냄 → 사람(봇 제외)이 모두 들어오면 게임 시작
+	// (모두 들어오기 전에 시작하면 늦게 들어온 사람은 역할 안내를 못 받음)
+	public synchronized void joinGame(Player player, Integer roomId) {
+		if (roomId == null) return;
+
+		Room room = roomService.getRoom(roomId);
+		if (room == null || !room.getPlayers().contains(player)) {
+			messenger.sendTo(player, "ERROR", roomId, Map.of("message", "이 방의 참가자가 아닙니다."));
+			return;
+		}
+
+		sessionRegistry.joinRoom(roomId, player);
+
+		// 이미 진행 중인 게임이 있으면 새로 시작하지 않음
+		Game running = gameRepository.findByRoomId(roomId);
+		if (running != null && running.getPhase() != GamePhase.WAITING && running.getPhase() != GamePhase.RESULT) {
+			return;
+		}
+
+		// 봇을 뺀 참가자가 모두 게임 화면에 접속했는지
+		List<Player> members = room.getPlayers();
+		Set<Player> joined = sessionRegistry.getRoomPlayerIds(roomId);
+		long humans = members.stream().filter(p -> !p.isBot()).count();
+		long arrived = members.stream().filter(p -> !p.isBot() && joined.contains(p)).count();
+
+		messenger.broadcast(roomId, "NOTICE", Map.of("message", "게임 화면 접속 " + arrived + " / " + humans));
+
+		if (arrived == humans) {
+			Game game = new Game(roomId, room.getGameMode(), room.getDifficulty(), members);
+			startGame(game);
+		}
+	}
+
 
 	private List<Player> getAlivePlayers(Game game) {
 		List<Player> alive = new ArrayList<>();

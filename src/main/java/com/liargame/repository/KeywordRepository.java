@@ -13,10 +13,10 @@ import com.liargame.dto.KeywordDto;
 
 
 @Repository
-public class KeywordDao {
+public class KeywordRepository {
     private final DBConnector connector;
 
-    public KeywordDao(DBConnector connector) {
+    public KeywordRepository(DBConnector connector) {
         this.connector = connector;
     }
     
