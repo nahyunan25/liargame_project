@@ -126,6 +126,11 @@ function renderRoom() {
 
     document.getElementById("roomDetail").textContent =
         `방 번호: ${room.roomId} | ${mode} | ${difficulty} | ${visibility}`;
+		
+	if(!isPublic){
+		document.getElementById("roomDetail").textContent +=
+			`| 비밀번호: ${room.password}`;
+	}
 
     document.getElementById("roomState").textContent =
         room.state === "WAITING"

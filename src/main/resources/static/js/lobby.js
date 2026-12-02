@@ -389,6 +389,16 @@ async function createRoom() {
         }
 
         const roomId = await response.json();
+		
+		if(roomId === -2){
+			alert("이미 입장한 방이 있습니다.");
+			return;
+		}
+		
+		if(roomId === -1){
+			alert("이미 존재하는 방 제목입니다.");
+			return;
+		}
 
         closeCreateRoom();
 
@@ -497,8 +507,9 @@ async function joinRoom(room) {
 
         const success = await response.json();
 
-        if (success) {
-
+        if (success === 2) {
+			alert("이미 입장한 방이 있습니다.");
+		}else if (success === 1){
             // 입장한 방의 대기실로 이동
             await moveToWaitingRoom(room.roomId);
 

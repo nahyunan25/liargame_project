@@ -93,7 +93,9 @@ public class GameController extends TextWebSocketHandler {
 			case "CHAT" -> gameService.handleChat(msg.getRoomId(), player, msg.getString("text"));
 			case "VOTE" -> gameService.handleVote(msg.getRoomId(), player, msg.getInt("targetId"));
 			case "GUESS" -> gameService.handleLiarGuess(msg.getRoomId(), player, msg.getString("answer"));
-
+			case "REMAIN" -> gameService.handleRemain(msg.getRoomId(), player);
+			case "LEAVE" -> gameService.handleLeave(msg.getRoomId(), player);
+			
 			default -> messenger.sendTo(player, "ERROR", null, Map.of("message", "알 수 없는 요청: " + msg.getType()));
 		}
 	}
@@ -106,7 +108,7 @@ public class GameController extends TextWebSocketHandler {
 		if (roomId == null) return;
 
 		Room room = roomService.getRoom(roomId);
-		if (room == null || room.getPlayers().stream().noneMatch(p -> p.getId() == player.getId())) {
+		if (room == null || !room.getPlayers().contains(player)) {
 			messenger.sendTo(player, "ERROR", roomId, Map.of("message", "이 방의 참가자가 아닙니다."));
 			return;
 		}
@@ -121,9 +123,9 @@ public class GameController extends TextWebSocketHandler {
 
 		// 봇을 뺀 참가자가 모두 게임 화면에 접속했는지
 		List<Player> members = room.getPlayers();
-		Set<Integer> joined = sessionRegistry.getRoomPlayerIds(roomId);
+		Set<Player> joined = sessionRegistry.getRoomPlayerIds(roomId);
 		long humans = members.stream().filter(p -> !p.isBot()).count();
-		long arrived = members.stream().filter(p -> !p.isBot() && joined.contains(p.getId())).count();
+		long arrived = members.stream().filter(p -> !p.isBot() && joined.contains(p)).count();
 
 		messenger.broadcast(roomId, "NOTICE", Map.of("message", "게임 화면 접속 " + arrived + " / " + humans));
 

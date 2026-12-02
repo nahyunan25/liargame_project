@@ -12,9 +12,6 @@ import com.liargame.model.GameMode;
 import com.liargame.model.RoomState;
 
 
-// Room 을 DB에 저장할 때 어떤 정보를 쓰는지 확인 후 수정 필요
-
-
 @Repository
 public class RoomRepository {
 	
@@ -161,12 +158,15 @@ public class RoomRepository {
 	public void resetRooms() throws SQLException {
 
 	    String sql = "DELETE FROM rooms";
+	    String resetSql = "ALTER TABLE rooms AUTO_INCREMENT = 1";
 
 	    try (
 	        Connection conn = dbConnector.getConnection();
-	        PreparedStatement pstmt = conn.prepareStatement(sql)
+	        PreparedStatement pstmt = conn.prepareStatement(sql);
+	    	PreparedStatement resetPstmt = conn.prepareStatement(resetSql)
 	    ) {
 	        pstmt.executeUpdate();
+	        resetPstmt.executeUpdate();
 	    }
 	}
 

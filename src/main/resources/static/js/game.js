@@ -39,6 +39,9 @@ document.addEventListener("DOMContentLoaded", () => {
     let hasVoted = false;
     let hasGuessed = false;
 
+    let resultChoiceReady = false;
+    let resultChoicePending = false;
+
     let clockInterval = null;
     let clockDeadline = null;
 
@@ -319,6 +322,19 @@ document.addEventListener("DOMContentLoaded", () => {
                 !guessingLiarIds.includes(myPlayerId)
                 || getStatus(myPlayerId) === "DIED";
         }
+
+        // 결과 선택 버튼 입력 제한
+        const canChooseResult =
+            connected &&
+            phase === "RESULT" &&
+            resultChoiceReady &&
+            !resultChoicePending;
+
+        element("replay-button").disabled =
+            !canChooseResult;
+
+        element("leave-button").disabled =
+            !canChooseResult;
     }
 
     // ==================== 채팅창 ====================
@@ -381,6 +397,9 @@ document.addEventListener("DOMContentLoaded", () => {
                     previousPhase === "RESULT" &&
                     roomId !== null
                 ) {
+                    clearInterval(roomRefresh);
+                    stopClock();
+
                     location.replace(
                         "/waitingRoom.html?roomId="
                         + encodeURIComponent(roomId)
@@ -538,6 +557,9 @@ document.addEventListener("DOMContentLoaded", () => {
         hasVoted = false;
         hasGuessed = false;
 
+        resultChoiceReady = false;
+        resultChoicePending = false;
+
         voteCandidateIds = [];
         guessingLiarIds = [];
 
@@ -587,6 +609,14 @@ document.addEventListener("DOMContentLoaded", () => {
             guessPending = false;
         }
 
+        // 다시하기 또는 종료하기 요청 실패
+        if (phase === "RESULT" && resultChoicePending) {
+            resultChoicePending = false;
+
+            element("result-action-note").textContent =
+                message + " 다시 선택해주세요.";
+        }
+
         showNotice(message, true);
         updateInputs();
     }
@@ -607,7 +637,11 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     async function refreshRoom() {
-        if (roomId === null || roomLoading) {
+        if (
+            roomId === null ||
+            roomLoading ||
+            resultChoicePending
+        ) {
             return;
         }
 
@@ -680,17 +714,22 @@ document.addEventListener("DOMContentLoaded", () => {
 
             if (!socketStarted) {
                 socketStarted = true;
-                LiarSocket.connect(() => LiarSocket.send("JOIN_GAME", roomId));
+
+                LiarSocket.connect(() =>
+                    LiarSocket.send("JOIN_GAME", roomId)
+                );
             }
 
         } catch (error) {
-            roomReady = false;
+            if (!resultChoicePending) {
+                roomReady = false;
 
-            element("connection-status").textContent =
-                "방 정보 확인 실패";
+                element("connection-status").textContent =
+                    "방 정보 확인 실패";
 
-            showNotice(error.message, true);
-            updateInputs();
+                showNotice(error.message, true);
+                updateInputs();
+            }
 
         } finally {
             roomLoading = false;
@@ -932,26 +971,45 @@ document.addEventListener("DOMContentLoaded", () => {
                 setPhase("RESULT");
                 stopClock();
 
+                resultChoiceReady = false;
+                resultChoicePending = false;
+
                 element("result-title").textContent =
                     data.winner === "LIAR"
                         ? "라이어 승리!"
                         : "시민 승리!";
 
-                element("result-message").textContent =
-                    data.message ?? "";
+                element("result-message").textContent ="";
 
                 element("result-details").textContent =
                     "라이어: " + (data.liarIds ?? "-")
                     + " / 제시어: " + (data.keyword ?? "-");
 
                 addNotice(data.message);
+                updateInputs();
                 break;
 
             case "REMAIN_CHOICE":
+                resultChoiceReady = true;
+
                 element("result-actions").hidden = false;
                 element("result-action-note").hidden = false;
 
+                element("result-action-note").textContent =
+                    data.message
+                    ?? "다시하기 또는 종료하기를 선택해주세요.";
+
                 addNotice(data.message);
+                updateInputs();
+                break;
+
+            case "LEAVE_ACCEPTED":
+                resultChoiceReady = false;
+
+                clearInterval(roomRefresh);
+                stopClock();
+
+                location.replace("/lobby.html");
                 break;
 
             case "NOTICE":
@@ -1073,8 +1131,51 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     );
 
-    // TODO: GameController의 결과 선택 요청 연결 후
-    // 다시하기 및 종료하기 버튼 요청 연결
+    // ==================== 다시하기 요청 ====================
+
+    element("replay-button").addEventListener(
+        "click",
+        () => {
+            if (
+                element("replay-button").disabled ||
+                roomId === null
+            ) {
+                return;
+            }
+
+            resultChoicePending = true;
+
+            element("result-action-note").textContent =
+                "대기실로 이동하는 중입니다.";
+
+            updateInputs();
+
+            LiarSocket.send("REMAIN", roomId);
+        }
+    );
+
+    // ==================== 종료하기 요청 ====================
+
+    element("leave-button").addEventListener(
+        "click",
+        () => {
+            if (
+                element("leave-button").disabled ||
+                roomId === null
+            ) {
+                return;
+            }
+
+            resultChoicePending = true;
+
+            element("result-action-note").textContent =
+                "방에서 퇴장하는 중입니다.";
+
+            updateInputs();
+
+            LiarSocket.send("LEAVE", roomId);
+        }
+    );
 
     // ==================== 초기 설정 ====================
 
@@ -1122,7 +1223,4 @@ document.addEventListener("DOMContentLoaded", () => {
         clearInterval(roomRefresh);
         stopClock();
     });
-
-    // TODO: HTTP 참가자와 WebSocket 세션 연결은
-    // 서버 측 SessionRegistry 및 Controller 연결 필요
 });

@@ -3,8 +3,6 @@ package com.liargame.model;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.liargame.model.*;
-
 public class Room {
 	private int roomId;
 	public int getRoomId() {
@@ -101,12 +99,6 @@ public class Room {
 		return true;
 	}
 	
-	// 수정 필요
-	public synchronized void addBotPlayer(Player botPlayer) {
-		players.add(botPlayer);
-	}
-	
-	
 	public synchronized void removePlayer(Player player) {
 		players.remove(player);
 	};
@@ -118,10 +110,6 @@ public class Room {
 	    } else {
 	        host = null;
 	    }
-	}
-	
-	public synchronized int getPlayerNumber(Player player) {
-	  return player.getId();
 	}
 	
 	// 해당 룸에 현재 플레이어가 몇 명인지 확인
@@ -144,7 +132,7 @@ public class Room {
 		return isPublic;
 	}
 
-	// (추가, DB랑 연결 필요) 비밀번호 확인: 공개방은 항상 통과, 비공개방은 비밀번호가 같아야 통과
+	//비밀번호 확인: 공개방은 항상 통과, 비공개방은 비밀번호가 같아야 통과
 	public synchronized boolean checkPassword(String input) {
 		if (isPublic) return true;
 		return password != null && password.equals(input);
