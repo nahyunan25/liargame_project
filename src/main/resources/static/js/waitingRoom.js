@@ -167,7 +167,7 @@ function renderPlayers() {
 
     container.replaceChildren();
 
-    room.players.forEach(playerId => {
+    [...room.players].sort((a, b) => a - b).forEach(playerId => {
 
         const card = document.createElement("div");
         card.className = "player-card";
