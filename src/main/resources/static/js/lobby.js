@@ -704,8 +704,10 @@ async function init() {
 }
 
 
-// ========================================
-// 최초 실행
-// ========================================
+window.addEventListener("pageshow", event => {
+    if (event.persisted) {
+        window.location.reload();
+    }
+});
 
 init();

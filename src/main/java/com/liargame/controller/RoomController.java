@@ -94,11 +94,8 @@ public class RoomController {
         // 4. DB의 현재 참가 인원수 갱신
         // 5. WebSocket을 통한 변경 사항 알림
 
-        roomService.leaveRoom(roomId, player);
+    	gameService.leavePage(roomId, player);
         
-        if(roomService.getRoom(roomId) == null) {
-        	gameService.removeGame(roomId);
-        }
 
         // 클라이언트는 요청이 정상적으로 완료되면
         // 대기실에서 로비 화면으로 이동한다.

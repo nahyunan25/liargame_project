@@ -17,6 +17,8 @@ public class Game {
 	//참가자와 라이어
 	private List<Player> players;
 	private List<Player> liars = new ArrayList<>();
+	// 게임 시작 당시 라이어 번호 저장
+	private List<Integer> originalLiarIds = new ArrayList<>();
 	private List<Player> foundLiars = new ArrayList<>();
 	private List<Player> guessedPlayers = new ArrayList<>();
 	//게임 진행 상태
@@ -159,6 +161,14 @@ public class Game {
 
 	public void setGuessedPlayers(List<Player> guessedPlayers) {
 		this.guessedPlayers = guessedPlayers;
+	}
+
+	public List<Integer> getOriginalLiarIds() {
+		return originalLiarIds;
+	}
+
+	public void setOriginalLiarIds(List<Integer> originalLiarIds) {
+		this.originalLiarIds = originalLiarIds;
 	}
 	
 	

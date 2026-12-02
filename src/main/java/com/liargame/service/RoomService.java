@@ -8,8 +8,10 @@ import java.util.Map;
 
 import jakarta.annotation.PostConstruct;
 
+import org.springframework.http.HttpStatus;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
 
 import com.liargame.dto.CreateRoomDto;
 import com.liargame.dto.RoomDto;
@@ -26,447 +28,359 @@ import com.liargame.repository.RoomRepository;
 @Service
 public class RoomService {
 
-    private final Map<Integer, Room> rooms =
-            new LinkedHashMap<>();
+	private final Map<Integer, Room> rooms = new LinkedHashMap<>();
 
-    private final RoomRepository roomRepository;
+	private final RoomRepository roomRepository;
 
-    private final SimpMessagingTemplate messagingTemplate;
+	private final SimpMessagingTemplate messagingTemplate;
 
-    public RoomService(
-            RoomRepository roomRepository,
-            SimpMessagingTemplate messagingTemplate) {
+	public RoomService(RoomRepository roomRepository, SimpMessagingTemplate messagingTemplate) {
 
-        this.roomRepository = roomRepository;
-        this.messagingTemplate = messagingTemplate;
-    }
+		this.roomRepository = roomRepository;
+		this.messagingTemplate = messagingTemplate;
+	}
 
+	// ================ 테스트용 DB 초기화 =================
 
-    // ================ 테스트용 DB 초기화 =================
+	// 주의: 서버 재시작 시 모든 방 데이터 삭제
+	@PostConstruct
+	public synchronized void resetRooms() throws SQLException {
 
-    // 주의: 서버 재시작 시 모든 방 데이터 삭제
-    @PostConstruct
-    public synchronized void resetRooms() throws SQLException {
+		roomRepository.resetRooms();
 
-        roomRepository.resetRooms();
+		rooms.clear();
 
-        rooms.clear();
+		System.out.println("전체 방 초기화 완료");
+	}
 
-        System.out.println("전체 방 초기화 완료");
-    }
+	// ================ 방 생성, 삭제, 검색 =================
+	// -2: 이미 입장한 방 존재, -1: 동일한 제목의 방 존재
+	public synchronized int createRoom(Player host, CreateRoomDto dto) throws SQLException {
 
+		// 중복 입장 방지
+		for (Room r : rooms.values()) {
+			if (r.getPlayers().contains(host)) {
+				return -2;
+			}
+		}
+		// 1. 요청 DTO에서 정보 가져오기
+		String title = dto.getTitle();
+		// 방 제목 중복 방지
+		for (Room r : rooms.values()) {
+			if (r.getTitle().equals(title)) {
+				return -1;
+			}
+		}
+		GameMode gameMode = dto.getGameMode();
+		Difficulty difficulty = dto.getDifficulty();
 
-    // ================ 방 생성, 삭제, 검색 =================
-    // -2: 이미 입장한 방 존재, -1: 동일한 제목의 방 존재
-    public synchronized int createRoom(
-            Player host, CreateRoomDto dto) throws SQLException {
+		int maxPlayers = dto.getMaxPlayers();
 
-    	//중복 입장 방지
-    	for(Room r : rooms.values()) {
-    		if(r.getPlayers().contains(host)) {
-    			return -2;
-    		}
-    	}
-        // 1. 요청 DTO에서 정보 가져오기
-        String title = dto.getTitle();
-        //방 제목 중복 방지
-        for(Room r : rooms.values()) {
-        	if(r.getTitle().equals(title)) {
-        		return -1;
-        	}
-        }
-        GameMode gameMode = dto.getGameMode();
-        Difficulty difficulty = dto.getDifficulty();
+		boolean isPublic = dto.isPublic();
 
-        int maxPlayers = dto.getMaxPlayers();
+		String password = isPublic ? null : dto.getPassword();
 
-        boolean isPublic = dto.isPublic();
+		// 2. DB에 저장할 DTO 생성
+		RoomDto roomDto = new RoomDto();
 
-        String password = isPublic ? null : dto.getPassword();
+		roomDto.setTitle(title);
+		roomDto.setGameMode(gameMode);
+		roomDto.setDifficulty(difficulty);
+		roomDto.setMaxPlayers(maxPlayers);
+		roomDto.setCurrentPlayers(1);
+		roomDto.setPublic(isPublic);
+		roomDto.setPassword(password);
+		roomDto.setState(RoomState.WAITING);
 
+		// 3. DB에 저장하고 방 ID 반환받기
+		int roomId = roomRepository.insertRoom(roomDto);
 
-        // 2. DB에 저장할 DTO 생성
-        RoomDto roomDto = new RoomDto();
+		// 4. 실제 Room 객체 생성
+		Room room = new Room(host, roomId, title, gameMode, difficulty, maxPlayers, isPublic, password);
 
-        roomDto.setTitle(title);
-        roomDto.setGameMode(gameMode);
-        roomDto.setDifficulty(difficulty);
-        roomDto.setMaxPlayers(maxPlayers);
-        roomDto.setCurrentPlayers(1);
-        roomDto.setPublic(isPublic);
-        roomDto.setPassword(password);
-        roomDto.setState(RoomState.WAITING);
+		// 5. 서버 메모리에 방 등록
+		rooms.put(roomId, room);
+		sendLobbyUpdate();
 
+		return roomId;
+	}
 
-        // 3. DB에 저장하고 방 ID 반환받기
-        int roomId = roomRepository.insertRoom(roomDto);
+	public synchronized void deleteRoom(int roomId) throws SQLException {
 
+		roomRepository.deleteRoom(roomId);
 
-        // 4. 실제 Room 객체 생성
-        Room room = new Room(
-            host, roomId, title, gameMode,
-            difficulty, maxPlayers, isPublic, password
-        );
+		rooms.remove(roomId);
+		sendLobbyUpdate();
+	}
 
+	// ================ 방 입장, 퇴장 =================
+	// 0: 입장 실패 , 1: 입장 성공, 2: 이미 입장한 방 존재
 
-        // 5. 서버 메모리에 방 등록
-        rooms.put(roomId, room);
-        sendLobbyUpdate();
+	public synchronized int joinRoom(int roomId, Player player, String password) throws SQLException {
 
-        return roomId;
-    }
+		Room room = getRoom(roomId);
 
+		if (room == null || player == null) {
+			return 0;
+		}
 
-    public synchronized void deleteRoom(
-            int roomId) throws SQLException {
+		for (Player p : room.getPlayers()) {
+			if (p.isChoosingRemain()) {
+				return 0;
+			}
+		}
 
-        roomRepository.deleteRoom(roomId);
+		// 중복 입장 방지
+		for (Room r : rooms.values()) {
+			if (r.getPlayers().contains(player)) {
+				return 2;
+			}
+		}
 
-        rooms.remove(roomId);
-        sendLobbyUpdate();
-    }
+		if (!room.isWaiting()) {
+			return 0;
+		}
 
+		if (!room.checkPassword(password)) {
+			return 0;
+		}
 
-    // ================ 방 입장, 퇴장 =================
-    // 0: 입장 실패 , 1: 입장 성공, 2: 이미 입장한 방 존재
+		if (!room.addPlayer(player)) {
+			return 0;
+		}
 
-    public synchronized int joinRoom(
-            int roomId, Player player, String password)
-            throws SQLException {
+		updatePlayerCount(room);
 
-        Room room = getRoom(roomId);
+		// 참가자 입장 이벤트 전송
+		sendRoomEvent("PLAYER_JOIN", roomId,
+				Map.of("playerId", player.getId(), "currentPlayers", room.getPlayerCount()));
 
-        if (room == null || player == null) {
-            return 0;
-        }
-        //중복 입장 방지
-        for (Room r : rooms.values()) {
-        	if(r.getPlayers().contains(player)) {
-        		return 2;
-        	}
-        }
+		return 1;
+	}
 
-        if (!room.isWaiting()) {
-            return 0;
-        }
+	public synchronized void leaveRoom(int roomId, Player player) throws SQLException {
 
-        if (!room.checkPassword(password)) {
-            return 0;
-        }
+		Room room = getRoom(roomId);
 
-        if (!room.addPlayer(player)) {
-            return 0;
-        }
+		if (room == null || player == null) {
+			return;
+		}
 
-        updatePlayerCount(room);
+		// 해당 방의 참가자인지 확인
+		if (!room.getPlayers().contains(player)) {
+			return;
+		}
 
+		// 퇴장 전에 기존 ID 및 방장 여부 저장
+		int playerId = player.getId();
 
-        // 참가자 입장 이벤트 전송
-        sendRoomEvent(
-            "PLAYER_JOIN",
-            roomId,
-            Map.of(
-                "playerId", player.getId(),
-                "currentPlayers", room.getPlayerCount()
-            )
-        );
+		boolean wasHost = player.equals(room.getHost());
 
-        return 1;
-    }
+		// 플레이어 제거
+		room.removePlayer(player);
 
+		// 빈 방 삭제
+		if (room.isEmpty()) {
 
-    public synchronized void leaveRoom(
-            int roomId, Player player) throws SQLException {
+			deleteRoom(roomId);
 
-        Room room = getRoom(roomId);
+			return;
+		}
 
-        if (room == null || player == null) {
-            return;
-        }
+		// 방장이 퇴장했다면 방장 권한 이전
+		if (wasHost) {
+		    room.changeHost();
+		}
 
-        // 해당 방의 참가자인지 확인
-        if (!room.getPlayers().contains(player)) {
-            return;
-        }
+		updatePlayerCount(room);
 
-        // 퇴장 전에 기존 ID 및 방장 여부 저장
-        int playerId = player.getId();
+		// 참가자 퇴장 이벤트
+		sendRoomEvent("PLAYER_LEAVE", roomId,
+		        Map.of("playerId", playerId,
+		               "currentPlayers", room.getPlayerCount()));
 
-        boolean wasHost = player.equals(room.getHost());
+		// 대기실에서만 방장 변경 안내
+		if (wasHost && room.isWaiting()) {
+		    sendRoomEvent("HOST_CHANGE", roomId,
+		            Map.of("hostId", room.getHost().getId()));
+		}
+	}
 
+	// ================ 방 정보 조회 =================
 
-        // 플레이어 제거
-        room.removePlayer(player);
+	public synchronized Room getRoom(int roomId) {
 
+		return rooms.get(roomId);
+	}
 
-        // 빈 방 삭제
-        if (room.isEmpty()) {
+	public List<RoomDto> getRoomList() throws SQLException {
 
-            deleteRoom(roomId);
+		return roomRepository.getAllRooms();
+	}
 
-            return;
-        }
+	// 대기실 상세 정보 조회
+	public synchronized Map<String, Object> getRoomInfo(int roomId, Player player) {
 
+		Room room = getRoom(roomId);
 
-        // 기존 방장이 퇴장했다면 방장 변경
-        if (wasHost) {
+		if (room == null) {
+		    throw new ResponseStatusException(
+		        HttpStatus.NOT_FOUND,
+		        "존재하지 않는 방입니다."
+		    );
+		}
 
-            room.changeHost();
-        }
+		if (!room.getPlayers().contains(player)) {
+		    throw new ResponseStatusException(
+		        HttpStatus.FORBIDDEN,
+		        "입장하지 않은 방입니다."
+		    );
+		}
 
-        updatePlayerCount(room);
+		Map<String, Object> info = new LinkedHashMap<>();
 
+		info.put("roomId", room.getRoomId());
+		info.put("title", room.getTitle());
+		info.put("gameMode", room.getGameMode());
+		info.put("difficulty", room.getDifficulty());
+		info.put("maxPlayers", room.getMaxPlayers());
+		info.put("currentPlayers", room.getPlayerCount());
+		info.put("state", room.getState());
+		info.put("isPublic", room.isPublic());
+		if (!room.isPublic()) {
+			info.put("password", room.getPassword());
+		}
 
-        // 참가자 퇴장 이벤트
-        sendRoomEvent(
-            "PLAYER_LEAVE",
-            roomId,
-            Map.of(
-                "playerId", playerId,
-                "currentPlayers", room.getPlayerCount()
-            )
-        );
+		info.put("hostId", room.getHost().getId());
+		info.put("myId", player.getId());
+		info.put("isHost", player.equals(room.getHost()));
+		info.put("canStart", canStartGame(room, player));
 
+		List<Integer> playerIds = new ArrayList<>();
 
-        // 방장 변경 이벤트
-        if (wasHost) {
+		for (Player p : room.getPlayers()) {
 
-            sendRoomEvent(
-                "HOST_CHANGE",
-                roomId,
-                Map.of(
-                    "hostId", room.getHost().getId()
-                )
-            );
-        }
-    }
+			playerIds.add(p.getId());
+		}
 
+		info.put("players", playerIds);
 
-    // ================ 방 정보 조회 =================
+		return info;
+	}
 
-    public synchronized Room getRoom(int roomId) {
+	// ================ 게임 시작 및 종료 =================
 
-        return rooms.get(roomId);
-    }
+	private boolean canStartGame(Room room, Player player) {
 
+		if (player == null || !player.equals(room.getHost())) {
+			return false;
+		}
 
-    public List<RoomDto> getRoomList() throws SQLException {
+		if (!room.isWaiting()) {
+			return false;
+		}
 
-        return roomRepository.getAllRooms();
-    }
+		if (room.getPlayerCount() < 3) {
+			return false;
+		}
 
-    // 대기실 상세 정보 조회
-    public synchronized Map<String, Object> getRoomInfo(
-            int roomId, Player player) {
+		for (Player p : room.getPlayers()) {
 
-        Room room = getRoom(roomId);
+			if (p.isChoosingRemain()) {
 
-        if (room == null) {
+				return false;
+			}
+		}
 
-            throw new IllegalArgumentException(
-                "존재하지 않는 방입니다."
-            );
-        }
+		return true;
+	}
 
-        if (!room.getPlayers().contains(player)) {
+	public synchronized boolean startGame(int roomId, Player player) throws SQLException {
 
-            throw new IllegalArgumentException(
-                "입장하지 않은 방입니다."
-            );
-        }
+		Room room = getRoom(roomId);
 
-        Map<String, Object> info = new LinkedHashMap<>();
+		if (room == null || !canStartGame(room, player)) {
 
-        info.put("roomId", room.getRoomId());
-        info.put("title", room.getTitle());
-        info.put("gameMode", room.getGameMode());
-        info.put("difficulty", room.getDifficulty());
-        info.put("maxPlayers", room.getMaxPlayers());
-        info.put("currentPlayers", room.getPlayerCount());
-        info.put("state", room.getState());
-        info.put("isPublic", room.isPublic());
-        if(!room.isPublic()) {
-        	info.put("password", room.getPassword());
-        }
+			return false;
+		}
 
-        info.put("hostId", room.getHost().getId());
-        info.put("myId", player.getId());
-        info.put("isHost", player.equals(room.getHost()));
-        info.put("canStart", canStartGame(room, player));
+		room.startGame();
 
-        List<Integer> playerIds = new ArrayList<>();
+		updateState(room);
 
-        for (Player p : room.getPlayers()) {
+		// 게임 시작 이벤트
+		sendRoomEvent("GAME_START", roomId, Map.of("state", room.getState().name()));
 
-            playerIds.add(p.getId());
-        }
+		return true;
+	}
 
-        info.put("players", playerIds);
+	public synchronized void returnToWaiting(int roomId) throws SQLException {
 
-        return info;
-    }
+		Room room = getRoom(roomId);
 
+		if (room == null) {
+			return;
+		}
 
-    // ================ 게임 시작 및 종료 =================
+		room.returnToWaiting();
 
-    private boolean canStartGame(Room room, Player player) {
+		updateState(room);
 
-        if (player == null || !player.equals(room.getHost())) {
-            return false;
-        }
+		// 대기 상태 복귀 이벤트
+		sendRoomEvent("GAME_END", roomId, Map.of("state", "WAITING"));
+	}
 
-        if (!room.isWaiting()) {
-            return false;
-        }
+	// 로비의 방 목록 갱신 알림
+	private void sendLobbyUpdate() {
 
-        if (room.getPlayerCount() < 3) {
-            return false;
-        }
+		GameMessageDto dto = GameMessageDto.of("LOBBY_UPDATE", null, Map.of());
 
-        for (Player p : room.getPlayers()) {
+		try {
+			messagingTemplate.convertAndSend("/topic/lobby", dto);
+		} catch (RuntimeException e) {
+			System.err.println("로비 이벤트 전송 실패: " + e.getMessage());
+		}
+	}
 
-            if (p.isChoosingRemain()) {
+	// ================ DB 갱신 =================
 
-                return false;
-            }
-        }
+	private void updatePlayerCount(Room room) throws SQLException {
 
-        return true;
-    }
+		System.out.println("방 ID: " + room.getRoomId());
 
+		System.out.println("현재 인원: " + room.getPlayerCount());
 
-    public synchronized boolean startGame(
-            int roomId, Player player) throws SQLException {
+		roomRepository.updatePlayerCount(room.getRoomId(), room.getPlayerCount());
+		sendLobbyUpdate();
+	}
 
-        Room room = getRoom(roomId);
+	private void updateState(Room room) throws SQLException {
 
-        if (room == null || !canStartGame(room, player)) {
+		roomRepository.updateState(room.getRoomId(), room.getState());
+		sendLobbyUpdate();
+	}
 
-            return false;
-        }
+	// ================ WebSocket 이벤트 전송 =================
 
-        room.startGame();
+	// 대기실 정보 갱신 안내
+	public void notifyRoomUpdate(int roomId) {
+	    sendRoomEvent("ROOM_UPDATE", roomId, Map.of());
+	}
+	private void sendRoomEvent(String type, int roomId, Map<String, Object> data) {
 
-        updateState(room);
+		GameMessageDto dto = GameMessageDto.of(type, roomId, data);
 
+		// DB 작업이 성공한 뒤 알림을 전송한다.
+		// 알림 전송 실패가 기존 REST 요청을 실패시키지 않도록 한다.
+		try {
 
-        // 게임 시작 이벤트
-        sendRoomEvent(
-            "GAME_START",
-            roomId,
-            Map.of(
-                "state", room.getState().name()
-            )
-        );
+			messagingTemplate.convertAndSend("/topic/rooms/" + roomId + "/events", dto);
 
-        return true;
-    }
+			System.out.println("[Room " + roomId + "] " + type + " " + data);
 
+		} catch (RuntimeException e) {
 
-    public synchronized void returnToWaiting(
-            int roomId) throws SQLException {
-
-        Room room = getRoom(roomId);
-
-        if (room == null) {
-            return;
-        }
-
-        room.returnToWaiting();
-
-        updateState(room);
-
-
-        // 대기 상태 복귀 이벤트
-        sendRoomEvent("GAME_END", roomId,
-                Map.of("state", "WAITING"));
-    }
-    
- // 로비의 방 목록 갱신 알림
-    private void sendLobbyUpdate() {
-
-        GameMessageDto dto = GameMessageDto.of(
-            "LOBBY_UPDATE",
-            null,
-            Map.of()
-        );
-
-        try {
-            messagingTemplate.convertAndSend(
-                "/topic/lobby",
-                dto
-            );
-        } catch (RuntimeException e) {
-            System.err.println(
-                "로비 이벤트 전송 실패: " + e.getMessage()
-            );
-        }
-    }
-
-
-    // ================ DB 갱신 =================
-
-    private void updatePlayerCount(Room room)
-            throws SQLException {
-
-        System.out.println(
-            "방 ID: " + room.getRoomId()
-        );
-
-        System.out.println(
-            "현재 인원: " + room.getPlayerCount()
-        );
-
-        roomRepository.updatePlayerCount(
-            room.getRoomId(),
-            room.getPlayerCount()
-        );
-        sendLobbyUpdate();
-    }
-
-
-    private void updateState(Room room)
-            throws SQLException {
-
-        roomRepository.updateState(
-            room.getRoomId(),
-            room.getState()
-        );
-        sendLobbyUpdate();
-    }
-
-
-    // ================ WebSocket 이벤트 전송 =================
-
-    private void sendRoomEvent(
-            String type,
-            int roomId,
-            Map<String, Object> data) {
-
-        GameMessageDto dto = GameMessageDto.of(
-            type,
-            roomId,
-            data
-        );
-
-        // DB 작업이 성공한 뒤 알림을 전송한다.
-        // 알림 전송 실패가 기존 REST 요청을 실패시키지 않도록 한다.
-        try {
-
-            messagingTemplate.convertAndSend(
-                "/topic/rooms/" + roomId + "/events",
-                dto
-            );
-
-            System.out.println(
-                "[Room " + roomId + "] " + type + " " + data
-            );
-
-        } catch (RuntimeException e) {
-
-            System.err.println(
-                "방 이벤트 전송 실패: " + e.getMessage()
-            );
-        }
-    }
+			System.err.println("방 이벤트 전송 실패: " + e.getMessage());
+		}
+	}
 }

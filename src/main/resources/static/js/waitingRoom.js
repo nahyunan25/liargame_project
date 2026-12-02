@@ -1,4 +1,3 @@
-
 // ========================================
 // 전역 변수
 // ========================================
@@ -14,6 +13,9 @@ let leaving = false;
 let loading = false;
 let starting = false;
 let reloadPending = false;
+
+let normalNavigation = false;
+let wasHostOnScreen = false;
 
 
 // ========================================
@@ -32,12 +34,9 @@ async function loadRoom() {
     loading = true;
 
     try {
-
         const response = await fetch(
             `/rooms/${roomId}`,
-            {
-                cache: "no-store"
-            }
+            { cache: "no-store" }
         );
 
         if ([502, 503, 504].includes(response.status)) {
@@ -53,7 +52,6 @@ async function loadRoom() {
 
         if (leaving) return;
 
-        // 게임 시작 이벤트를 놓친 경우에도 이동
         if (room.state === "PLAYING") {
             moveToGame();
             return;
@@ -65,19 +63,19 @@ async function loadRoom() {
 
         console.error("방 정보 조회 오류:", error);
 
-        // 일시적인 네트워크 오류
         if (error instanceof TypeError) {
             startPolling();
             return;
         }
 
         leaving = true;
-
         stopPolling();
 
         if (stompClient) {
             stompClient.deactivate();
         }
+
+        normalNavigation = true;
 
         alert(error.message);
 
@@ -88,9 +86,7 @@ async function loadRoom() {
         loading = false;
 
         if (reloadPending && !leaving) {
-
             reloadPending = false;
-
             loadRoom();
         }
     }
@@ -104,6 +100,16 @@ async function loadRoom() {
 function renderRoom() {
 
     if (!room) return;
+
+    // 대기실에서 방장 권한 안내
+    if (room.isHost && !wasHostOnScreen) {
+        renderSystemMessage(
+            "당신은 이 방의 방장입니다.",
+            "HOST_CHANGE"
+        );
+    }
+
+    wasHostOnScreen = room.isHost;
 
     document.getElementById("roomTitle").textContent =
         room.title;
@@ -126,11 +132,11 @@ function renderRoom() {
 
     document.getElementById("roomDetail").textContent =
         `방 번호: ${room.roomId} | ${mode} | ${difficulty} | ${visibility}`;
-		
-	if(!isPublic){
-		document.getElementById("roomDetail").textContent +=
-			`| 비밀번호: ${room.password}`;
-	}
+
+    if (!isPublic) {
+        document.getElementById("roomDetail").textContent +=
+            ` | 비밀번호: ${room.password}`;
+    }
 
     document.getElementById("roomState").textContent =
         room.state === "WAITING"
@@ -141,7 +147,6 @@ function renderRoom() {
         `${room.currentPlayers}/${room.maxPlayers}명`;
 
     renderPlayers();
-
     updateStartButton();
 
     setChatEnabled(
@@ -165,7 +170,6 @@ function renderPlayers() {
     room.players.forEach(playerId => {
 
         const card = document.createElement("div");
-
         card.className = "player-card";
 
         const isHost =
@@ -174,45 +178,35 @@ function renderPlayers() {
         const isMe =
             Number(playerId) === Number(room.myId);
 
-        // 방장 표시
         if (isHost) {
             card.classList.add("host");
         }
 
-        // 본인에게만 노란색 테두리
         if (isMe) {
             card.classList.add("me");
         }
 
         const icon = document.createElement("div");
-
         icon.className = "player-icon";
         icon.textContent = "👤";
 
         const name = document.createElement("div");
-
         name.className = "player-name";
         name.textContent = `Player ${playerId}`;
 
         const role = document.createElement("div");
-
         role.className = "player-role";
 
         role.textContent =
             isHost ? "♛ 방장" : "참가자";
 
-        // 본인 표시
         if (isMe) {
             role.textContent += " (나)";
         }
 
         card.append(icon, name, role);
-
         container.appendChild(card);
     });
-
-
-    // 남은 빈자리 표시
 
     const emptyCount =
         room.maxPlayers - room.players.length;
@@ -286,7 +280,7 @@ function updateStartButton() {
 
 
 // ========================================
-// 임시 Polling 시작
+// Polling 시작 및 중단
 // ========================================
 
 function startPolling() {
@@ -300,17 +294,11 @@ function startPolling() {
     console.log("대기실 Polling 시작");
 }
 
-
-// ========================================
-// Polling 중단
-// ========================================
-
 function stopPolling() {
 
     if (refreshTimer !== null) {
 
         clearInterval(refreshTimer);
-
         refreshTimer = null;
 
         console.log("대기실 Polling 중단");
@@ -335,19 +323,14 @@ async function leaveRoom() {
     leaving = true;
 
     stopPolling();
-
     setChatEnabled(false);
-
     updateStartButton();
 
     try {
 
-        // 서버에 실제 퇴장 요청
         const response = await fetch(
             `/rooms/${roomId}/leave`,
-            {
-                method: "POST"
-            }
+            { method: "POST" }
         );
 
         if (!response.ok) {
@@ -369,8 +352,6 @@ async function leaveRoom() {
         return;
     }
 
-
-    // WebSocket 연결 종료
     try {
 
         if (stompClient) {
@@ -382,8 +363,9 @@ async function leaveRoom() {
         console.error("WebSocket 종료 오류:", error);
     }
 
+    // 이미 퇴장했으므로 중복 요청 방지
+    normalNavigation = true;
 
-    // 로비 이동
     window.location.replace("/lobby.html");
 }
 
@@ -404,16 +386,13 @@ async function startGame() {
     }
 
     starting = true;
-
     updateStartButton();
 
     try {
 
         const response = await fetch(
             `/rooms/${roomId}/start`,
-            {
-                method: "POST"
-            }
+            { method: "POST" }
         );
 
         if (!response.ok) {
@@ -428,7 +407,6 @@ async function startGame() {
 
         } else {
 
-            // 방장도 게임 화면으로 이동
             moveToGame();
         }
 
@@ -441,9 +419,7 @@ async function startGame() {
         starting = false;
 
         if (!leaving) {
-
             updateStartButton();
-
             loadRoom();
         }
     }
@@ -461,7 +437,6 @@ async function moveToGame() {
     leaving = true;
 
     stopPolling();
-
     setChatEnabled(false);
 
     try {
@@ -475,7 +450,9 @@ async function moveToGame() {
         console.error("WebSocket 종료 오류:", error);
     }
 
-    // 방 퇴장 없이 게임 화면으로 이동
+    // 정상적인 화면 전환은 퇴장하지 않음
+    normalNavigation = true;
+
     window.location.replace(
         `/game.html?roomId=${roomId}`
     );
@@ -483,7 +460,7 @@ async function moveToGame() {
 
 
 // ========================================
-// 채팅 입력 활성화 및 비활성화
+// 채팅 입력 및 연결 상태
 // ========================================
 
 function setChatEnabled(enabled) {
@@ -494,11 +471,6 @@ function setChatEnabled(enabled) {
     document.getElementById("sendButton").disabled =
         !enabled;
 }
-
-
-// ========================================
-// 채팅 연결 상태 표시
-// ========================================
 
 function setChatStatus(text, connected = false) {
 
@@ -522,12 +494,9 @@ function connectWebSocket() {
         return;
     }
 
-    // STOMP 라이브러리 확인
-
     if (typeof StompJs === "undefined") {
 
         setChatStatus("실시간 연결 실패");
-
         startPolling();
 
         return;
@@ -544,15 +513,9 @@ function connectWebSocket() {
             `${protocol}//${window.location.host}/ws-stomp`,
 
         reconnectDelay: 3000,
-
         connectionTimeout: 5000,
-
         heartbeatIncoming: 10000,
-
         heartbeatOutgoing: 10000,
-
-
-        // WebSocket 연결 성공
 
         onConnect: () => {
 
@@ -562,9 +525,7 @@ function connectWebSocket() {
 
             setChatStatus("● 연결됨", true);
 
-
             // 채팅 메시지 구독
-
             stompClient.subscribe(
 
                 `/topic/rooms/${roomId}/chat`,
@@ -576,7 +537,6 @@ function connectWebSocket() {
                     try {
 
                         const dto = JSON.parse(frame.body);
-
                         renderChat(dto);
 
                     } catch (error) {
@@ -589,9 +549,7 @@ function connectWebSocket() {
                 }
             );
 
-
             // 대기실 이벤트 구독
-
             stompClient.subscribe(
 
                 `/topic/rooms/${roomId}/events`,
@@ -603,7 +561,6 @@ function connectWebSocket() {
                     try {
 
                         const dto = JSON.parse(frame.body);
-
                         handleRoomEvent(dto);
 
                     } catch (error) {
@@ -616,9 +573,6 @@ function connectWebSocket() {
                 }
             );
 
-
-            // 연결 성공 시 Polling 중단
-
             stopPolling();
 
             setChatEnabled(
@@ -628,9 +582,6 @@ function connectWebSocket() {
             loadRoom();
         },
 
-
-        // STOMP 오류
-
         onStompError: frame => {
 
             if (leaving) return;
@@ -638,14 +589,9 @@ function connectWebSocket() {
             console.error("STOMP 오류:", frame);
 
             setChatStatus("서버 연결 오류");
-
             setChatEnabled(false);
-
             startPolling();
         },
-
-
-        // WebSocket 오류
 
         onWebSocketError: error => {
 
@@ -654,14 +600,9 @@ function connectWebSocket() {
             console.error("WebSocket 오류:", error);
 
             setChatStatus("연결 오류");
-
             setChatEnabled(false);
-
             startPolling();
         },
-
-
-        // WebSocket 연결 종료
 
         onWebSocketClose: () => {
 
@@ -670,9 +611,7 @@ function connectWebSocket() {
             console.log("대기실 WebSocket 연결 종료");
 
             setChatStatus("재연결 중...");
-
             setChatEnabled(false);
-
             startPolling();
         }
     });
@@ -730,7 +669,6 @@ function sendChat() {
     });
 
     input.value = "";
-
     input.focus();
 }
 
@@ -753,7 +691,6 @@ function renderChat(dto) {
         document.getElementById("chatMessages");
 
     const message = document.createElement("div");
-
     message.className = "chat-message";
 
     const playerId = dto.data.playerId;
@@ -766,20 +703,17 @@ function renderChat(dto) {
     }
 
     const sender = document.createElement("div");
-
     sender.className = "chat-sender";
 
     sender.textContent =
         `Player ${playerId}${isMe ? " (나)" : ""}`;
 
     const text = document.createElement("div");
-
     text.className = "chat-text";
 
     text.textContent = dto.data.text;
 
     message.append(sender, text);
-
     container.appendChild(message);
 
     container.scrollTop = container.scrollHeight;
@@ -806,7 +740,6 @@ function renderSystemMessage(text, type = "") {
     message.textContent = text;
 
     container.appendChild(message);
-
     container.scrollTop = container.scrollHeight;
 }
 
@@ -828,9 +761,6 @@ function handleRoomEvent(dto) {
 
     switch (dto.type) {
 
-
-        // 새로운 참가자 입장
-
         case "PLAYER_JOIN":
 
             renderSystemMessage(
@@ -840,9 +770,6 @@ function handleRoomEvent(dto) {
             loadRoom();
 
             break;
-
-
-        // 참가자 퇴장
 
         case "PLAYER_LEAVE":
 
@@ -854,22 +781,20 @@ function handleRoomEvent(dto) {
 
             break;
 
-
-        // 방장 변경
-
         case "HOST_CHANGE":
 
-            renderSystemMessage(
-                `Player ${dto.data.hostId}님이 방장이 되었습니다.`,
-                "HOST_CHANGE"
-            );
+            // 본인 방장 안내는 renderRoom에서 처리
+            if (Number(dto.data.hostId) !== Number(room?.myId)) {
+
+                renderSystemMessage(
+                    `Player ${dto.data.hostId}님이 방장이 되었습니다.`,
+                    "HOST_CHANGE"
+                );
+            }
 
             loadRoom();
 
             break;
-
-
-        // 게임 시작
 
         case "GAME_START":
 
@@ -877,24 +802,17 @@ function handleRoomEvent(dto) {
 
             break;
 
-
-        // 방 정보 변경
-
         case "ROOM_UPDATE":
 
             loadRoom();
 
             break;
 
-
-        // 게임 종료
-
         case "GAME_END":
 
             loadRoom();
 
             break;
-
 
         default:
 
@@ -907,36 +825,44 @@ function handleRoomEvent(dto) {
 
 
 // ========================================
-// 브라우저 뒤로가기 처리
+// 페이지 이탈 시 퇴장 처리
 // ========================================
 
-function setupBackNavigation() {
+window.addEventListener("pagehide", () => {
 
-    // 현재 페이지를 방문 기록에 추가
+    stopPolling();
 
-    history.pushState(
-        null,
-        "",
-        window.location.href
-    );
+    if (normalNavigation ||
+        !roomId ||
+        !/^[1-9]\d*$/.test(roomId)) {
 
-    window.addEventListener("popstate", () => {
+        return;
+    }
 
-        // 현재 대기실 화면 유지
+    const url = `/rooms/${roomId}/leave`;
 
-        history.pushState(
-            null,
-            "",
-            window.location.href
-        );
+    const sent = navigator.sendBeacon(url);
 
-        if (leaving) return;
+    if (!sent) {
 
-        // 기존 방 나가기 함수 재사용
+        fetch(url, {
+            method: "POST",
+            keepalive: true
+        }).catch(() => {});
+    }
+});
 
-        leaveRoom();
-    });
-}
+
+// 브라우저가 이전 페이지를 복원한 경우
+window.addEventListener("pageshow", event => {
+
+    if (event.persisted) {
+
+        normalNavigation = true;
+
+        window.location.replace("/lobby.html");
+    }
+});
 
 
 // ========================================
@@ -965,6 +891,8 @@ async function initWaitingRoom() {
     if (!roomId ||
         !/^[1-9]\d*$/.test(roomId)) {
 
+        normalNavigation = true;
+
         alert("잘못된 방 번호입니다.");
 
         window.location.replace("/lobby.html");
@@ -972,9 +900,43 @@ async function initWaitingRoom() {
         return;
     }
 
-    setupBackNavigation();
-
     setChatEnabled(false);
+
+    // 새로고침한 경우 기존 방에서 퇴장
+    const navigation =
+        performance.getEntriesByType("navigation")[0];
+
+    if (navigation?.type === "reload") {
+
+        leaving = true;
+
+        try {
+
+            await fetch(`/rooms/${roomId}/leave`, {
+                method: "POST",
+                keepalive: true
+            });
+
+        } catch (error) {
+
+            console.error("새로고침 퇴장 요청 실패:", error);
+        }
+
+        normalNavigation = true;
+
+        window.location.replace("/lobby.html");
+
+        return;
+    }
+
+    if (navigation?.type === "back_forward") {
+
+        normalNavigation = true;
+
+        window.location.replace("/lobby.html");
+
+        return;
+    }
 
     await loadRoom();
 

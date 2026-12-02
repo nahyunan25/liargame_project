@@ -27,6 +27,8 @@ document.addEventListener("DOMContentLoaded", () => {
     let socketStarted = false;
     let gameStarted = false;
 
+    let normalNavigation = false;
+
     let phase = "WAITING";
     let currentPlayerId = null;
     let myRole = null;
@@ -51,9 +53,11 @@ document.addEventListener("DOMContentLoaded", () => {
     let voteCandidateIds = [];
     let guessingLiarIds = [];
 
+
     // ==================== 화면 관리 ====================
 
     function showScreen(screenId) {
+
         element("game-log-panel").hidden =
             screenId === "waiting-screen";
 
@@ -63,6 +67,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     function showNotice(message, isError = false) {
+
         const notice = element("notice");
 
         notice.textContent = message;
@@ -72,13 +77,16 @@ document.addEventListener("DOMContentLoaded", () => {
 
     // 중요 이벤트는 각각 5초 동안 표시
     function showGameEvent(message) {
+
         if (!message) {
             return;
         }
 
         const entry = document.createElement("p");
+
         entry.className = "game-event";
         entry.textContent = message;
+
         element("game-events").appendChild(entry);
 
         setTimeout(() => {
@@ -86,14 +94,29 @@ document.addEventListener("DOMContentLoaded", () => {
         }, 5000);
     }
 
+    // 정상적인 화면 이동
+    function movePage(url) {
+
+        normalNavigation = true;
+
+        clearInterval(roomRefresh);
+        stopClock();
+
+        location.replace(url);
+    }
+
+
     // ==================== 참가자 상태 ====================
 
     function getStatus(playerId) {
+
         return playerStatuses.get(Number(playerId)) ?? "ALIVE";
     }
 
     function getStatusLabel(status) {
+
         switch (status) {
+
             case "DIED":
                 return "탈락 · 관전 중";
 
@@ -106,11 +129,13 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     function isAlive() {
+
         return myPlayerId !== null
             && getStatus(myPlayerId) === "ALIVE";
     }
 
     function addPlayer(playerId) {
+
         const id = Number(playerId);
 
         if (!Number.isInteger(id) || id <= 0) {
@@ -125,6 +150,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     function setPlayerStatus(playerId, status) {
+
         const id = Number(playerId);
 
         if (!Number.isInteger(id) || id <= 0) {
@@ -140,6 +166,7 @@ document.addEventListener("DOMContentLoaded", () => {
         }
 
         addPlayer(id);
+
         playerStatuses.set(id, status);
 
         renderPlayers();
@@ -147,14 +174,20 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     function renderPlayers() {
+
         const list = element("player-list");
+
         list.replaceChildren();
 
         const ids = Array.from(knownPlayers.keys());
+
         ids.sort((a, b) => a - b);
 
-		list.classList.toggle("two-colums", ids.length > 5);
+        // 참가자가 6명 이상이면 2열
+        list.classList.toggle("two-columns", ids.length > 5);
+
         for (const id of ids) {
+
             const item = document.createElement("li");
             const name = document.createElement("span");
             const statusText = document.createElement("span");
@@ -166,7 +199,9 @@ document.addEventListener("DOMContentLoaded", () => {
                 + (id === myPlayerId ? " (나)" : "");
 
             statusText.className = "player-status";
-            statusText.textContent = getStatusLabel(status);
+
+            statusText.textContent =
+                getStatusLabel(status);
 
             item.classList.toggle(
                 "current",
@@ -184,6 +219,7 @@ document.addEventListener("DOMContentLoaded", () => {
             );
 
             item.append(name, statusText);
+
             list.appendChild(item);
         }
 
@@ -191,9 +227,11 @@ document.addEventListener("DOMContentLoaded", () => {
             getStatusLabel(getStatus(myPlayerId));
     }
 
+
     // ==================== 타이머 ====================
 
     function stopClock() {
+
         if (clockInterval !== null) {
             clearInterval(clockInterval);
         }
@@ -205,6 +243,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     function remainingSeconds() {
+
         if (clockDeadline === null) {
             return 0;
         }
@@ -218,17 +257,21 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     function clockHasTime() {
+
         return clockDeadline !== null
             && remainingSeconds() > 0;
     }
 
     function startClock(seconds) {
+
         stopClock();
 
         const duration = Number(seconds);
 
         if (!Number.isFinite(duration) || duration <= 0) {
+
             updateInputs();
+
             return;
         }
 
@@ -236,6 +279,7 @@ document.addEventListener("DOMContentLoaded", () => {
             performance.now() + duration * 1000;
 
         function updateClock() {
+
             const remaining = remainingSeconds();
 
             element("remaining-time").textContent =
@@ -244,14 +288,18 @@ document.addEventListener("DOMContentLoaded", () => {
             updateInputs();
 
             if (remaining === 0 && clockInterval !== null) {
+
                 clearInterval(clockInterval);
+
                 clockInterval = null;
             }
         }
 
         clockInterval = setInterval(updateClock, 200);
+
         updateClock();
     }
+
 
     // ==================== 입력 제한 ====================
 
@@ -272,16 +320,19 @@ document.addEventListener("DOMContentLoaded", () => {
         element("chat-send").disabled = !canChat;
 
         if (getStatus(myPlayerId) === "DIED") {
+
             element("chat-input").placeholder =
                 "탈락하여 관전 중입니다.";
 
         } else if (
             getStatus(myPlayerId) === "REVEALED_LIAR"
         ) {
+
             element("chat-input").placeholder =
                 "라이어가 발각되었습니다.";
 
         } else {
+
             element("chat-input").placeholder =
                 "본인 차례에 입력해주세요";
         }
@@ -302,11 +353,13 @@ document.addEventListener("DOMContentLoaded", () => {
         );
 
         for (const radio of radios) {
+
             const id = Number(radio.value);
 
             radio.disabled =
                 !canVote ||
                 id === myPlayerId ||
+                !knownPlayers.has(id) ||
                 getStatus(id) !== "ALIVE";
 
             if (radio.checked && !radio.disabled) {
@@ -335,12 +388,12 @@ document.addEventListener("DOMContentLoaded", () => {
         element("guess-submit").disabled = !canGuess;
 
         if (phase === "LIAR_GUESSING") {
+
             element("guess-form").hidden =
                 !guessingLiarIds.includes(myPlayerId)
                 || getStatus(myPlayerId) === "DIED";
         }
 
-        // 결과 선택 버튼 입력 제한
         const canChooseResult =
             connected &&
             phase === "RESULT" &&
@@ -354,16 +407,21 @@ document.addEventListener("DOMContentLoaded", () => {
             !canChooseResult;
     }
 
+
     // ==================== 채팅창 ====================
 
     function addChat(playerId, text) {
+
         const entry = document.createElement("p");
+
         entry.className = "chat-entry";
 
         const author = document.createElement("strong");
+
         author.textContent = "Player" + playerId + ": ";
 
         const content = document.createElement("span");
+
         content.textContent = text;
 
         entry.append(author, content);
@@ -376,10 +434,12 @@ document.addEventListener("DOMContentLoaded", () => {
         const log = element("chat-log");
 
         log.appendChild(entry);
+
         log.scrollTop = log.scrollHeight;
     }
 
     function addNotice(message) {
+
         if (!message) {
             return;
         }
@@ -387,17 +447,21 @@ document.addEventListener("DOMContentLoaded", () => {
         const entry = document.createElement("p");
 
         entry.className = "chat-entry system";
+
         entry.textContent = "[시스템] " + message;
 
         const log = element("chat-log");
 
         log.appendChild(entry);
+
         log.scrollTop = log.scrollHeight;
     }
+
 
     // ==================== 게임 단계 ====================
 
     function setPhase(nextPhase) {
+
         const previousPhase = phase;
 
         phase = nextPhase;
@@ -407,17 +471,17 @@ document.addEventListener("DOMContentLoaded", () => {
         }
 
         switch (phase) {
+
             case "WAITING":
+
                 currentPlayerId = null;
 
                 if (
                     previousPhase === "RESULT" &&
                     roomId !== null
                 ) {
-                    clearInterval(roomRefresh);
-                    stopClock();
 
-                    location.replace(
+                    movePage(
                         "/waitingRoom.html?roomId="
                         + encodeURIComponent(roomId)
                     );
@@ -433,15 +497,19 @@ document.addEventListener("DOMContentLoaded", () => {
                 break;
 
             case "CHATTING":
+
                 if (previousPhase !== "CHATTING") {
+
                     currentPlayerId = null;
                     chatPending = false;
                 }
 
                 showScreen("chat-screen");
+
                 break;
 
             case "VOTING":
+
                 currentPlayerId = null;
 
                 showScreen("vote-screen");
@@ -452,6 +520,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 break;
 
             case "LIAR_GUESSING":
+
                 currentPlayerId = null;
 
                 showScreen("guess-screen");
@@ -462,6 +531,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 break;
 
             case "RESULT":
+
                 currentPlayerId = null;
 
                 showScreen("result-screen");
@@ -476,9 +546,11 @@ document.addEventListener("DOMContentLoaded", () => {
         updateInputs();
     }
 
+
     // ==================== 투표 화면 ====================
 
     function renderVoteCandidates(candidateIds) {
+
         const container = element("vote-candidates");
 
         container.replaceChildren();
@@ -488,9 +560,11 @@ document.addEventListener("DOMContentLoaded", () => {
             .filter(id => Number.isInteger(id) && id > 0);
 
         for (const id of voteCandidateIds) {
+
             addPlayer(id);
 
             const label = document.createElement("label");
+
             label.className = "vote-option";
 
             const radio = document.createElement("input");
@@ -509,6 +583,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 + (id === myPlayerId ? " (나)" : "");
 
             label.append(radio, text);
+
             container.appendChild(label);
         }
 
@@ -519,6 +594,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 "관전 중입니다. 투표 결과를 기다려주세요.";
 
         } else {
+
             element("vote-status").textContent =
                 "자기 자신에게는 투표할 수 없습니다.";
         }
@@ -527,9 +603,11 @@ document.addEventListener("DOMContentLoaded", () => {
         updateInputs();
     }
 
+
     // ==================== 역할 배정 ====================
 
     function handleRoleInfo(data) {
+
         resetGameScreen();
 
         category = data.category ?? "-";
@@ -562,9 +640,11 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     function resetGameScreen() {
+
         stopClock();
 
         phase = "WAITING";
+
         currentPlayerId = null;
 
         chatPending = false;
@@ -605,16 +685,20 @@ document.addEventListener("DOMContentLoaded", () => {
             "게임 시작을 준비하고 있습니다.";
 
         showNotice("");
+
         element("game-events").replaceChildren();
 
         showScreen("waiting-screen");
+
         renderPlayers();
         updateInputs();
     }
 
+
     // ==================== 오류 처리 ====================
 
     function handleError(message) {
+
         if (phase === "CHATTING") {
             chatPending = false;
         }
@@ -627,8 +711,8 @@ document.addEventListener("DOMContentLoaded", () => {
             guessPending = false;
         }
 
-        // 다시하기 또는 종료하기 요청 실패
         if (phase === "RESULT" && resultChoicePending) {
+
             resultChoicePending = false;
 
             element("result-action-note").textContent =
@@ -636,12 +720,15 @@ document.addEventListener("DOMContentLoaded", () => {
         }
 
         showNotice(message, true);
+
         updateInputs();
     }
+
 
     // ==================== 방 정보 확인 ====================
 
     function acceptRoomMessage(message) {
+
         if (
             message.roomId === null ||
             message.roomId === undefined
@@ -655,10 +742,12 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     async function refreshRoom() {
+
         if (
             roomId === null ||
             roomLoading ||
-            resultChoicePending
+            resultChoicePending ||
+            normalNavigation
         ) {
             return;
         }
@@ -666,6 +755,7 @@ document.addEventListener("DOMContentLoaded", () => {
         roomLoading = true;
 
         try {
+
             const response = await fetch(
                 `/rooms/${roomId}`,
                 {
@@ -674,13 +764,24 @@ document.addEventListener("DOMContentLoaded", () => {
                 }
             );
 
+            // 이미 퇴장했거나 방이 삭제된 경우
+            if (response.status === 403 ||
+                response.status === 404) {
+
+                movePage("/lobby.html");
+
+                return;
+            }
+
             if (!response.ok) {
+
                 throw new Error(
                     "방 정보를 조회할 수 없습니다."
                 );
             }
 
             const info = await response.json();
+
             const id = Number(info.myId);
 
             if (
@@ -688,21 +789,33 @@ document.addEventListener("DOMContentLoaded", () => {
                 id <= 0 ||
                 !Array.isArray(info.players)
             ) {
+
                 throw new Error(
                     "참가자 정보가 올바르지 않습니다."
                 );
             }
 
-            myPlayerId = id;
-            roomReady = true;
-
             const ids = new Set(
                 info.players.map(Number)
             );
 
+            // 본인이 참가자 목록에 없는 경우
+            if (!ids.has(id)) {
+
+                movePage("/lobby.html");
+
+                return;
+            }
+
+            myPlayerId = id;
+
+            roomReady = true;
+
             // 퇴장한 참가자 목록에서 제거
             for (const playerId of knownPlayers.keys()) {
+
                 if (!ids.has(playerId)) {
+
                     knownPlayers.delete(playerId);
                     playerStatuses.delete(playerId);
                 }
@@ -710,6 +823,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
             // 기존 탈락 상태는 유지
             for (const playerId of ids) {
+
                 addPlayer(playerId);
             }
 
@@ -721,6 +835,7 @@ document.addEventListener("DOMContentLoaded", () => {
                     : "게임 소켓 연결됨 · Player" + id;
 
             if (!gameStarted) {
+
                 element("game-mode").textContent =
                     info.gameMode === "FOOL"
                         ? "바보 게임"
@@ -731,33 +846,46 @@ document.addEventListener("DOMContentLoaded", () => {
             updateInputs();
 
             if (!socketStarted) {
+
                 socketStarted = true;
 
-                LiarSocket.connect(() =>
-                    LiarSocket.send("JOIN_GAME", roomId)
-                );
+                LiarSocket.connect(() => {
+
+                    if (!normalNavigation) {
+
+                        LiarSocket.send("JOIN_GAME", roomId);
+                    }
+                });
             }
 
         } catch (error) {
-            if (!resultChoicePending) {
+
+            if (!resultChoicePending && !normalNavigation) {
+
                 roomReady = false;
 
                 element("connection-status").textContent =
                     "방 정보 확인 실패";
 
                 showNotice(error.message, true);
+
                 updateInputs();
             }
 
         } finally {
+
             roomLoading = false;
         }
     }
 
+
     // ==================== 서버 메시지 처리 ====================
 
     function handleMessage(message) {
-        if (!acceptRoomMessage(message)) {
+
+        if (normalNavigation ||
+            !acceptRoomMessage(message)) {
+
             return;
         }
 
@@ -766,19 +894,24 @@ document.addEventListener("DOMContentLoaded", () => {
         switch (message.type) {
 
             case "CONNECTED":
+
                 socketPlayerId = Number(data.playerId);
 
                 refreshRoom();
                 updateInputs();
+
                 break;
 
             case "GAME_START":
+
                 gameStarted = true;
 
                 if (Array.isArray(data.playerIds)) {
+
                     knownPlayers.clear();
 
                     for (const id of data.playerIds) {
+
                         addPlayer(id);
                     }
                 }
@@ -791,66 +924,118 @@ document.addEventListener("DOMContentLoaded", () => {
                 element("player-list-note").hidden = true;
 
                 renderPlayers();
+
                 break;
 
             case "PLAYER_JOIN":
+
                 addPlayer(data.playerId);
-                renderPlayers();
-                refreshRoom();
-                break;
-
-            case "PLAYER_LEAVE":
-                knownPlayers.delete(Number(data.playerId));
-                playerStatuses.delete(Number(data.playerId));
 
                 renderPlayers();
+
                 refreshRoom();
+
                 break;
+
+            case "PLAYER_LEAVE": {
+
+                const leftPlayerId = Number(data.playerId);
+
+                knownPlayers.delete(leftPlayerId);
+                playerStatuses.delete(leftPlayerId);
+
+                voteCandidateIds = voteCandidateIds.filter(
+                    id => id !== leftPlayerId
+                );
+
+                guessingLiarIds = guessingLiarIds.filter(
+                    id => id !== leftPlayerId
+                );
+
+                if (currentPlayerId === leftPlayerId) {
+
+                    currentPlayerId = null;
+                }
+
+                // 퇴장한 사람을 투표 후보에서도 제거
+                const radios = document.querySelectorAll(
+                    'input[name="vote-target"]'
+                );
+
+                for (const radio of radios) {
+
+                    if (Number(radio.value) === leftPlayerId) {
+
+                        radio.parentElement.remove();
+                    }
+                }
+
+                renderPlayers();
+                updateInputs();
+
+                refreshRoom();
+
+                break;
+            }
 
             case "ROLE_INFO":
+
                 handleRoleInfo(data);
+
                 break;
 
             case "PHASE":
+
                 setPhase(data.phase);
+
                 break;
 
             case "ROUND_START":
+
                 element("round-label").textContent =
                     data.round + " / "
                     + data.maxRound + "라운드";
 
                 showGameEvent(data.message);
+
                 break;
 
             case "TURN_START":
+
                 setPhase("CHATTING");
 
                 currentPlayerId = Number(data.playerId);
+
                 chatPending = false;
 
                 element("chat-input").value = "";
 
                 addPlayer(currentPlayerId);
+
                 renderPlayers();
 
+                // 발언 순서는 채팅창에 중복 출력하지 않음
                 element("turn-message").textContent =
                     data.message ?? "발언 차례입니다.";
 
                 startClock(data.seconds);
+
                 updateInputs();
 
                 if (
                     currentPlayerId === myPlayerId &&
                     isAlive()
                 ) {
+
                     element("chat-input").focus();
                 }
 
                 break;
 
             case "CHAT":
+
                 addPlayer(data.playerId);
+
                 renderPlayers();
 
                 addChat(
@@ -858,22 +1043,27 @@ document.addEventListener("DOMContentLoaded", () => {
                     String(data.text ?? "")
                 );
 
-                // 본인의 정상적인 채팅 전송이 확인되면 오류 제거
+                // 본인의 정상 채팅 전송이 확인되면 오류 제거
                 if (Number(data.playerId) === myPlayerId) {
+
                     if (element("notice").classList.contains("error")) {
+
                         showNotice("");
                     }
 
                     chatPending = false;
+
                     currentPlayerId = null;
 
                     element("chat-input").value = "";
                 }
 
                 updateInputs();
+
                 break;
 
             case "VOTE_START":
+
                 setPhase("VOTING");
 
                 hasVoted = false;
@@ -886,15 +1076,19 @@ document.addEventListener("DOMContentLoaded", () => {
                 );
 
                 showGameEvent(data.message);
+
                 startClock(data.seconds);
+
                 break;
 
             case "VOTE_ACCEPTED":
+
                 if (phase !== "VOTING") {
                     break;
                 }
 
                 votePending = false;
+
                 hasVoted = true;
 
                 element("vote-status").textContent =
@@ -902,16 +1096,21 @@ document.addEventListener("DOMContentLoaded", () => {
                     ?? "투표를 완료하였습니다.";
 
                 updateInputs();
+
                 break;
 
             case "VOTE_RESULT":
+
                 stopClock();
 
                 currentPlayerId = null;
+
                 votePending = false;
+
                 hasVoted = true;
 
                 if (data.targetId !== undefined) {
+
                     setPlayerStatus(
                         data.targetId,
                         data.status
@@ -921,6 +1120,7 @@ document.addEventListener("DOMContentLoaded", () => {
                         Number(data.targetId) === myPlayerId &&
                         data.status === "DIED"
                     ) {
+
                         showGameEvent(
                             "탈락하였습니다. "
                             + "게임이 끝날 때까지 관전합니다."
@@ -928,16 +1128,20 @@ document.addEventListener("DOMContentLoaded", () => {
                     }
                 }
 
-                showGameEvent(data.message ?? "투표 결과");
+                showGameEvent(
+                    data.message ?? "투표 결과"
+                );
 
                 element("turn-message").textContent =
                     "투표 결과";
 
                 renderPlayers();
                 updateInputs();
+
                 break;
 
             case "LIAR_GUESS_START":
+
                 setPhase("LIAR_GUESSING");
 
                 guessPending = false;
@@ -949,6 +1153,7 @@ document.addEventListener("DOMContentLoaded", () => {
                         : [];
 
                 for (const id of guessingLiarIds) {
+
                     setPlayerStatus(id, "REVEALED_LIAR");
                 }
 
@@ -968,12 +1173,15 @@ document.addEventListener("DOMContentLoaded", () => {
                     category;
 
                 showGameEvent(data.message);
+
                 startClock(data.seconds);
 
                 updateInputs();
+
                 break;
 
             case "GUESS_ACCEPTED":
+
                 if (phase !== "LIAR_GUESSING") {
                     break;
                 }
@@ -986,10 +1194,13 @@ document.addEventListener("DOMContentLoaded", () => {
                     ?? "정답을 제출하였습니다.";
 
                 updateInputs();
+
                 break;
 
             case "GAME_RESULT":
+
                 setPhase("RESULT");
+
                 stopClock();
 
                 resultChoiceReady = false;
@@ -1007,10 +1218,13 @@ document.addEventListener("DOMContentLoaded", () => {
                     + " / 제시어: " + (data.keyword ?? "-");
 
                 addNotice(data.message);
+
                 updateInputs();
+
                 break;
 
             case "REMAIN_CHOICE":
+
                 resultChoiceReady = true;
 
                 element("result-actions").hidden = false;
@@ -1021,30 +1235,58 @@ document.addEventListener("DOMContentLoaded", () => {
                     ?? "다시하기 또는 종료하기를 선택해주세요.";
 
                 addNotice(data.message);
+
                 updateInputs();
+
                 break;
 
             case "LEAVE_ACCEPTED":
+
                 resultChoiceReady = false;
+
+                // 정상적인 종료이므로 중복 퇴장 방지
+                movePage("/lobby.html");
+
+                break;
+
+            case "START_CANCELLED":
+
+                // 게임 시작 직전 최소 인원 미달
+                normalNavigation = true;
 
                 clearInterval(roomRefresh);
                 stopClock();
 
-                location.replace("/lobby.html");
+                alert(
+                    data.message
+                    ?? "게임 시작이 취소되었습니다."
+                );
+
+                movePage(
+                    "/waitingRoom.html?roomId="
+                    + encodeURIComponent(roomId)
+                );
+
                 break;
 
             case "NOTICE": {
-                const noticeMessage = String(data.message ?? "");
 
-                if (noticeMessage.startsWith("최다 득표자:") ||
+                const noticeMessage =
+                    String(data.message ?? "");
+
+                if (
+                    noticeMessage.startsWith("최다 득표자:") ||
                     noticeMessage === "모든 플레이어가 투표를 완료했습니다." ||
                     noticeMessage === "투표 시간 종료!" ||
                     noticeMessage === "남은 시민 수와 라이어 수가 같습니다." ||
-                    noticeMessage === "정답 시간 종료!") {
+                    noticeMessage === "정답 시간 종료!" ||
+                    noticeMessage === "참가자가 퇴장하여 투표를 다시 시작합니다."
+                ) {
 
                     showGameEvent(noticeMessage);
 
                 } else {
+
                     addNotice(noticeMessage);
                 }
 
@@ -1052,22 +1294,27 @@ document.addEventListener("DOMContentLoaded", () => {
             }
 
             case "ERROR":
+
                 handleError(
                     data.message
                     ?? "요청을 처리하지 못했습니다."
                 );
+
                 break;
 
             case "PONG":
+
                 break;
         }
     }
+
 
     // ==================== 채팅 요청 ====================
 
     element("chat-form").addEventListener(
         "submit",
-        (event) => {
+        event => {
+
             event.preventDefault();
 
             if (
@@ -1085,17 +1332,20 @@ document.addEventListener("DOMContentLoaded", () => {
             }
 
             chatPending = true;
+
             updateInputs();
 
             LiarSocket.send("CHAT", roomId, { text });
         }
     );
 
+
     // ==================== 투표 요청 ====================
 
     element("vote-form").addEventListener(
         "submit",
-        (event) => {
+        event => {
+
             event.preventDefault();
 
             if (
@@ -1109,7 +1359,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 'input[name="vote-target"]:checked'
             );
 
-            if (selected === null) {
+            if (selected === null || selected.disabled) {
                 return;
             }
 
@@ -1130,11 +1380,13 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     );
 
+
     // ==================== 정답 추측 요청 ====================
 
     element("guess-form").addEventListener(
         "submit",
-        (event) => {
+        event => {
+
             event.preventDefault();
 
             if (
@@ -1166,11 +1418,13 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     );
 
+
     // ==================== 다시하기 요청 ====================
 
     element("replay-button").addEventListener(
         "click",
         () => {
+
             if (
                 element("replay-button").disabled ||
                 roomId === null
@@ -1189,11 +1443,13 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     );
 
+
     // ==================== 종료하기 요청 ====================
 
     element("leave-button").addEventListener(
         "click",
         () => {
+
             if (
                 element("leave-button").disabled ||
                 roomId === null
@@ -1212,49 +1468,127 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     );
 
-    // ==================== 초기 설정 ====================
 
-    element("room-label").textContent =
-        roomId === null ? "게임방" : roomId + "번 방";
-
-    showScreen("waiting-screen");
-    updateInputs();
-
-    if (typeof LiarSocket === "undefined") {
-        element("connection-status").textContent =
-            "통신 코드 없음";
-
-        showNotice(
-            "socket.js를 불러오지 못했습니다.",
-            true
-        );
-
-        return;
-    }
-
-    // 일반 게임 메시지 처리
-    LiarSocket.on("*", handleMessage);
-
-    // 접수 응답 처리 함수 등록
-    LiarSocket.on("VOTE_ACCEPTED", handleMessage);
-    LiarSocket.on("GUESS_ACCEPTED", handleMessage);
-
-    if (roomId === null) {
-        showNotice(
-            "방 번호가 없습니다. 로비에서 입장해주세요.",
-            true
-        );
-
-        return;
-    }
-
-    refreshRoom();
-
-    // 기존 HTTP 방 조회 API로 참가자 목록 갱신
-    roomRefresh = setInterval(refreshRoom, 3000);
+    // ==================== 페이지 이탈 처리 ====================
 
     window.addEventListener("pagehide", () => {
+
         clearInterval(roomRefresh);
+
         stopClock();
+
+        if (normalNavigation || roomId === null) {
+
+            return;
+        }
+
+        // 새로고침, 뒤로가기, 브라우저 종료 시 퇴장
+        const url = `/rooms/${roomId}/leave`;
+
+        const sent = navigator.sendBeacon(url);
+
+        if (!sent) {
+
+            fetch(url, {
+                method: "POST",
+                keepalive: true
+            }).catch(() => {});
+        }
     });
+
+    // 이전 게임 페이지가 복원되는 경우
+    window.addEventListener("pageshow", event => {
+
+        if (event.persisted) {
+
+            movePage("/lobby.html");
+        }
+    });
+
+
+    // ==================== 초기 설정 ====================
+
+    async function initGame() {
+
+        element("room-label").textContent =
+            roomId === null
+                ? "게임방"
+                : roomId + "번 방";
+
+        showScreen("waiting-screen");
+
+        updateInputs();
+
+        if (roomId === null) {
+
+            showNotice(
+                "방 번호가 없습니다. 로비에서 입장해주세요.",
+                true
+            );
+
+            return;
+        }
+
+        const navigation =
+            performance.getEntriesByType("navigation")[0];
+
+        // 새로고침한 경우 중도 퇴장
+        if (navigation?.type === "reload") {
+
+            try {
+
+                await fetch(`/rooms/${roomId}/leave`, {
+                    method: "POST",
+                    keepalive: true
+                });
+
+            } catch (error) {
+
+                console.error(
+                    "새로고침 퇴장 요청 실패:",
+                    error
+                );
+            }
+
+            movePage("/lobby.html");
+
+            return;
+        }
+
+        // 뒤로가기 등으로 이전 게임 화면에 접근한 경우
+        if (navigation?.type === "back_forward") {
+
+            movePage("/lobby.html");
+
+            return;
+        }
+
+        if (typeof LiarSocket === "undefined") {
+
+            element("connection-status").textContent =
+                "통신 코드 없음";
+
+            showNotice(
+                "socket.js를 불러오지 못했습니다.",
+                true
+            );
+
+            return;
+        }
+
+        // 일반 게임 메시지 처리
+        LiarSocket.on("*", handleMessage);
+
+        // 접수 응답 처리
+        LiarSocket.on("VOTE_ACCEPTED", handleMessage);
+
+        LiarSocket.on("GUESS_ACCEPTED", handleMessage);
+
+        refreshRoom();
+
+        // 방 정보 주기적 갱신
+        roomRefresh = setInterval(refreshRoom, 3000);
+    }
+
+    initGame();
 });
