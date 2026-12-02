@@ -5,7 +5,6 @@ import com.liargame.model.*;
 public class RoomDto {
 	
 	private int roomId;
-	private Player host;
 	private RoomState state;
 	private String title;
 	private GameMode gameMode;
@@ -21,12 +20,6 @@ public class RoomDto {
 	}
 	public void setRoomId(int roomId) {
 		this.roomId = roomId;
-	}
-	public Player getHost() {
-		return host;
-	}
-	public void setHost(Player host) {
-		this.host = host;
 	}
 	public RoomState getState() {
 		return state;
