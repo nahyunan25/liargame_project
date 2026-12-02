@@ -65,6 +65,7 @@ public class GameManager {
 	public synchronized void startGame() {// 게임 시작
 		// 수정: Room에 있는 플레이어 목록 복사
 		this.players = new ArrayList<>(room.getPlayers());
+		gameMessenger.setPlayers(players);
 
 		try {
 			setGame();
@@ -221,14 +222,15 @@ public class GameManager {
 		changePhase(GamePhase.VOTING);
 		broadcast("투표를 시작합니다! (" + GameConfig.VOTE_TIME + "초)");
 
-		/*List<Player> candidates = getAlivePlayers();
+		List<Player> candidates = getAlivePlayers();
 		List<Player> voters = new ArrayList<Player>();
 		for (Player p : candidates) {
 			if (!p.isBot()) {
 				voters.add(p);
 			}
-		}*/
- 		voteManager.startVote(getAlivePlayers(), new ArrayList<Player>()); // voters랑 candidates 생성해서 VoteManager에게 넘겨줌
+		}
+		
+		voteManager.startVote(candidates, voters); // voters랑 candidates 생성해서 VoteManager에게 넘겨줌
 		turnTimer.start(GameConfig.VOTE_TIME);
 	}
 	

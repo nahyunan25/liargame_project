@@ -70,6 +70,7 @@ public class ClientHandler extends Thread {
 			}
 			
 			gameManager = gameManagers.get(room.getRoomId());
+			sendWaitingGuide();
 			
 			gameRequestHandler = new GameRequestHandler(gameManager);
 			
@@ -94,6 +95,7 @@ public class ClientHandler extends Thread {
 						
 						player.send("PHASE:WAITING");
 						player.send("대기실로 이동했습니다.");
+						sendWaitingGuide();
 					} else if(request.equals("2")) {
 						player.send("접속을 종료합니다.");
 						return;
