@@ -70,6 +70,22 @@ document.addEventListener("DOMContentLoaded", () => {
         notice.hidden = !message;
     }
 
+    // 중요 이벤트는 각각 5초 동안 표시
+    function showGameEvent(message) {
+        if (!message) {
+            return;
+        }
+
+        const entry = document.createElement("p");
+        entry.className = "game-event";
+        entry.textContent = message;
+        element("game-events").appendChild(entry);
+
+        setTimeout(() => {
+            entry.remove();
+        }, 5000);
+    }
+
     // ==================== 참가자 상태 ====================
 
     function getStatus(playerId) {
@@ -137,6 +153,7 @@ document.addEventListener("DOMContentLoaded", () => {
         const ids = Array.from(knownPlayers.keys());
         ids.sort((a, b) => a - b);
 
+		list.classList.toggle("two-colums", ids.length > 5);
         for (const id of ids) {
             const item = document.createElement("li");
             const name = document.createElement("span");
@@ -588,6 +605,7 @@ document.addEventListener("DOMContentLoaded", () => {
             "게임 시작을 준비하고 있습니다.";
 
         showNotice("");
+        element("game-events").replaceChildren();
 
         showScreen("waiting-screen");
         renderPlayers();
@@ -802,7 +820,7 @@ document.addEventListener("DOMContentLoaded", () => {
                     data.round + " / "
                     + data.maxRound + "라운드";
 
-                addNotice(data.message);
+                showGameEvent(data.message);
                 break;
 
             case "TURN_START":
@@ -818,8 +836,6 @@ document.addEventListener("DOMContentLoaded", () => {
 
                 element("turn-message").textContent =
                     data.message ?? "발언 차례입니다.";
-
-                addNotice(data.message);
 
                 startClock(data.seconds);
                 updateInputs();
@@ -842,7 +858,12 @@ document.addEventListener("DOMContentLoaded", () => {
                     String(data.text ?? "")
                 );
 
+                // 본인의 정상적인 채팅 전송이 확인되면 오류 제거
                 if (Number(data.playerId) === myPlayerId) {
+                    if (element("notice").classList.contains("error")) {
+                        showNotice("");
+                    }
+
                     chatPending = false;
                     currentPlayerId = null;
 
@@ -864,7 +885,7 @@ document.addEventListener("DOMContentLoaded", () => {
                         : []
                 );
 
-                addNotice(data.message);
+                showGameEvent(data.message);
                 startClock(data.seconds);
                 break;
 
@@ -900,14 +921,14 @@ document.addEventListener("DOMContentLoaded", () => {
                         Number(data.targetId) === myPlayerId &&
                         data.status === "DIED"
                     ) {
-                        addNotice(
+                        showGameEvent(
                             "탈락하였습니다. "
                             + "게임이 끝날 때까지 관전합니다."
                         );
                     }
                 }
 
-                addNotice(data.message ?? "투표 결과");
+                showGameEvent(data.message ?? "투표 결과");
 
                 element("turn-message").textContent =
                     "투표 결과";
@@ -946,7 +967,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 element("guess-category").textContent =
                     category;
 
-                addNotice(data.message);
+                showGameEvent(data.message);
                 startClock(data.seconds);
 
                 updateInputs();
@@ -979,7 +1000,7 @@ document.addEventListener("DOMContentLoaded", () => {
                         ? "라이어 승리!"
                         : "시민 승리!";
 
-                element("result-message").textContent ="";
+                element("result-message").textContent = "";
 
                 element("result-details").textContent =
                     "라이어: " + (data.liarIds ?? "-")
@@ -1012,9 +1033,23 @@ document.addEventListener("DOMContentLoaded", () => {
                 location.replace("/lobby.html");
                 break;
 
-            case "NOTICE":
-                addNotice(data.message);
+            case "NOTICE": {
+                const noticeMessage = String(data.message ?? "");
+
+                if (noticeMessage.startsWith("최다 득표자:") ||
+                    noticeMessage === "모든 플레이어가 투표를 완료했습니다." ||
+                    noticeMessage === "투표 시간 종료!" ||
+                    noticeMessage === "남은 시민 수와 라이어 수가 같습니다." ||
+                    noticeMessage === "정답 시간 종료!") {
+
+                    showGameEvent(noticeMessage);
+
+                } else {
+                    addNotice(noticeMessage);
+                }
+
                 break;
+            }
 
             case "ERROR":
                 handleError(
@@ -1200,7 +1235,6 @@ document.addEventListener("DOMContentLoaded", () => {
     // 일반 게임 메시지 처리
     LiarSocket.on("*", handleMessage);
 
-    // vote.js 로딩 이후 상태 관리까지 포함한
     // 접수 응답 처리 함수 등록
     LiarSocket.on("VOTE_ACCEPTED", handleMessage);
     LiarSocket.on("GUESS_ACCEPTED", handleMessage);

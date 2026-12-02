@@ -7,11 +7,11 @@
 
     <title>라이어 게임</title>
 
-	<link rel="stylesheet" href="/css/style.css?v=1">
-	<link rel="stylesheet" href="/css/game.css?v=1">
+    <link rel="stylesheet" href="/css/style.css?v=1">
+    <link rel="stylesheet" href="/css/game.css?v=2">
 
     <script src="/js/socket.js" defer></script>
-    <script src="/js/game.js" defer></script>
+    <script src="/js/game.js?v=2" defer></script>
     <script src="/js/vote.js" defer></script>
 </head>
 
@@ -62,6 +62,7 @@
             서버의 게임 시작 안내를 기다리고 있습니다.
         </p>
 
+        <div id="game-events" role="status" aria-live="polite"></div>
         <p id="notice" role="status" hidden></p>
     </header>
 
