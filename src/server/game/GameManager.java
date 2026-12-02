@@ -266,6 +266,8 @@ public class GameManager {
 		else { // 2. 라이어 지목 실패(Die)
 			broadcast("Player" + target.getId() + "은(는) 시민이였습니다!");
 			target.setStatus(PlayerStatus.DIED);
+			sendTo(target, "STATUS:SPECTATOR");   // ← 추가: 탈락자에게만 잠금 신호
+		    sendTo(target, "탈락했습니다. 게임이 끝날 때까지 관전만 할 수 있습니다.");
 			nextRound();
 		}
 	}

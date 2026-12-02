@@ -12,10 +12,24 @@ public class SendMessageThread extends Thread {
 	private PrintWriter pw;
 	private Socket socket;
 	private BufferedReader reader;
-
+	private volatile boolean spectator = false;
 	
 	//Room 입장 후 처음 대기 상태
 	private volatile String phase = "WAITING";
+	
+	//======관전자 모드======
+	public void setSpectator(boolean spectator) {
+	    this.spectator = spectator;
+	}
+
+	// 게임이 끝나면 잠금 풀기 (다시하기 1/2는 입력해야 하니까)
+	public void setPhase(String phase) {
+	    this.phase = phase;
+	    if (phase.equals("RESULT") || phase.equals("WAITING")) {
+	        spectator = false;
+	    }
+	}
+	//====================
 	
 	//메세지를 보낼 준비
 	public SendMessageThread(Socket socket) {
@@ -33,6 +47,10 @@ public class SendMessageThread extends Thread {
 	//메세지 입력 받기
 	public void sendMessage() throws IOException{
 		String message = reader.readLine();
+		if (spectator) {
+		    System.out.println("[관전 중] 게임이 끝날 때까지 입력할 수 없습니다.");
+		    return;   // 서버로 안 보냄
+		}
 		if(message == null) {
 			interrupt();
 			return;
@@ -55,10 +73,6 @@ public class SendMessageThread extends Thread {
 		
 		//서버에 메세지 보내기
 		pw.println(request);
-	}
-	
-	public void setPhase(String phase) {
-		this.phase = phase;
 	}
 
 	@Override
