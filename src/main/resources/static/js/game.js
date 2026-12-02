@@ -65,7 +65,8 @@ document.addEventListener("DOMContentLoaded", () => {
             element(id).hidden = id !== screenId;
         }
     }
-
+    let noticeTimer = null;
+    
     function showNotice(message, isError = false) {
 
         const notice = element("notice");
@@ -73,6 +74,14 @@ document.addEventListener("DOMContentLoaded", () => {
         notice.textContent = message;
         notice.classList.toggle("error", isError);
         notice.hidden = !message;
+
+        clearTimeout(noticeTimer);
+    if (message) {
+        noticeTimer = setTimeout(() => {
+            notice.hidden = true;
+            notice.textContent = "";
+        }, 3000);
+    }
     }
 
     // 중요 이벤트는 각각 5초 동안 표시
