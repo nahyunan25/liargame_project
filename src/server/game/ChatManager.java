@@ -12,20 +12,12 @@ public class ChatManager {
 	private String keyword;
 	private String foolKeyword;
 	
-	/* 지금 필요 없음!
-	private Room room; //채팅 전송용
-	private TurnTimer turnTimer; 
-
-	
-	 private GameRoom gameRoom; //채팅 전송용
-	 private TurnTimer turnTimer; 
-	 */
-
 	
 	//GameManager 연결
 	public void setGameManager(GameManager gameManager) {
 		this.gameManager = gameManager;
 	}
+
 	
 	public void setKeyword(String keyword, String foolKeyword) {
 		this.keyword = keyword;

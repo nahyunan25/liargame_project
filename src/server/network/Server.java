@@ -61,7 +61,7 @@ public class Server {
     //서버 콘솔 출력
     private static void consoleLog(String log) {
         System.out.println("[server "
-                + Thread.currentThread().threadId()
+                + Thread.currentThread().getId()
                 + "] " + log);
     }
 }
