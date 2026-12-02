@@ -57,12 +57,24 @@ public class RoomService {
 
 
     // ================ 방 생성, 삭제, 검색 =================
-
-    public synchronized Room createRoom(
+    // -2: 이미 입장한 방 존재, -1: 동일한 제목의 방 존재
+    public synchronized int createRoom(
             Player host, CreateRoomDto dto) throws SQLException {
 
+    	//중복 입장 방지
+    	for(Room r : rooms.values()) {
+    		if(r.getPlayers().contains(host)) {
+    			return -2;
+    		}
+    	}
         // 1. 요청 DTO에서 정보 가져오기
         String title = dto.getTitle();
+        //방 제목 중복 방지
+        for(Room r : rooms.values()) {
+        	if(r.getTitle().equals(title)) {
+        		return -1;
+        	}
+        }
         GameMode gameMode = dto.getGameMode();
         Difficulty difficulty = dto.getDifficulty();
 
@@ -101,7 +113,7 @@ public class RoomService {
         rooms.put(roomId, room);
         sendLobbyUpdate();
 
-        return room;
+        return roomId;
     }
 
 
@@ -115,50 +127,35 @@ public class RoomService {
     }
 
 
-    // 제목으로 방 찾기
-    public synchronized List<Room> searchRoom(String title) {
-
-        List<Room> result = new ArrayList<>();
-
-        for (Room room : rooms.values()) {
-
-            if (room.getTitle().contains(title)) {
-
-                result.add(room);
-            }
-        }
-
-        return result;
-    }
-
-
     // ================ 방 입장, 퇴장 =================
+    // 0: 입장 실패 , 1: 입장 성공, 2: 이미 입장한 방 존재
 
-    public synchronized boolean joinRoom(
+    public synchronized int joinRoom(
             int roomId, Player player, String password)
             throws SQLException {
 
         Room room = getRoom(roomId);
 
         if (room == null || player == null) {
-            return false;
+            return 0;
+        }
+        //중복 입장 방지
+        for (Room r : rooms.values()) {
+        	if(r.getPlayers().contains(player)) {
+        		return 2;
+        	}
         }
 
         if (!room.isWaiting()) {
-            return false;
+            return 0;
         }
 
         if (!room.checkPassword(password)) {
-            return false;
-        }
-
-        // 중복 입장 방지
-        if (room.getPlayers().contains(player)) {
-            return false;
+            return 0;
         }
 
         if (!room.addPlayer(player)) {
-            return false;
+            return 0;
         }
 
         updatePlayerCount(room);
@@ -174,7 +171,7 @@ public class RoomService {
             )
         );
 
-        return true;
+        return 1;
     }
 
 
@@ -258,25 +255,6 @@ public class RoomService {
         return roomRepository.getAllRooms();
     }
 
-
-    public synchronized List<Room> getAllRooms() {
-
-        return new ArrayList<>(rooms.values());
-    }
-
-
-    public int getPlayerNumber(int roomId, Player player) {
-
-        Room room = getRoom(roomId);
-
-        if (room == null) {
-            return 0;
-        }
-
-        return room.getPlayerNumber(player);
-    }
-
-
     // 대기실 상세 정보 조회
     public synchronized Map<String, Object> getRoomInfo(
             int roomId, Player player) {
@@ -307,6 +285,9 @@ public class RoomService {
         info.put("currentPlayers", room.getPlayerCount());
         info.put("state", room.getState());
         info.put("isPublic", room.isPublic());
+        if(!room.isPublic()) {
+        	info.put("password", room.getPassword());
+        }
 
         info.put("hostId", room.getHost().getId());
         info.put("myId", player.getId());
@@ -488,20 +469,4 @@ public class RoomService {
             );
         }
     }
-    
-    /*
-    
- // 대기실 연결 종료 시 자동 퇴장
-    public synchronized void disconnectPlayer(int roomId, Player player) throws SQLException {
-
-        Room room = rooms.get(roomId);
-
-        if (room != null
-                && room.isWaiting()
-                && room.getPlayers().contains(player)) {
-
-            leaveRoom(roomId, player);
-        }
-    }
-    */
 }

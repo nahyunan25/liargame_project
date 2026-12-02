@@ -70,7 +70,6 @@ public class RoomDto {
 	public void setPassword(String password) {
 		this.password = password;
 	}
-	
 
 	public int getCurrentPlayers() {
 	    return currentPlayers;
@@ -79,11 +78,5 @@ public class RoomDto {
 	public void setCurrentPlayers(int currentPlayers) {
 	    this.currentPlayers = currentPlayers;
 	}
-	
-	public void setState(String string) {
-		// TODO Auto-generated method stub
-		
-	}
-
 
 }

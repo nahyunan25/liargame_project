@@ -1,15 +1,11 @@
 package com.liargame.model;
 
-//import java.io.PrintWriter;
-
-
 //플레이어 정보
 public class Player {
     private int id;                  // 플레이어 번호 (발언 순서 기준)       
     private boolean bot;             
     private Role role;             
     private PlayerStatus status;     // ALIVE, DIED, REVEALED_LIAR
-    //private PrintWriter writer;
     
     
     public Player(int id, boolean bot) {
@@ -48,24 +44,6 @@ public class Player {
         this.status = status;
     }
     
-    //===== 메시지 전송 ===== websocket-> 정리
-    /*public void setWriter(PrintWriter writer) {
-    	this.writer = writer;
-    }
-    
-    public void send(String msg) {
-    	if (writer != null) {
-			writer.println(msg);
-		}
-    	else {
-			System.out.println("[Player" + id + "에게] " + msg);
-		}
-    }
-    
-    public boolean isConnected() {
-        return writer != null;
-    }*/
-
     //===== 새 게임 준비 (대기실로 돌아갈 때) =====
     private boolean choosingRemain = false;
     public boolean isChoosingRemain() {

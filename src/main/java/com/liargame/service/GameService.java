@@ -4,10 +4,12 @@ import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 import org.springframework.stereotype.Service;
 
+import com.liargame.config.GameConfig;
 import com.liargame.dto.KeywordDto;
 import com.liargame.messaging.GameMessenger;
 import com.liargame.model.Game;
@@ -17,9 +19,9 @@ import com.liargame.model.Player;
 import com.liargame.model.PlayerStatus;
 import com.liargame.model.Role;
 import com.liargame.model.Room;
-import com.liargame.model.RoomState;
 import com.liargame.repository.GameRepository;
 import com.liargame.model.GuessResult;
+import com.liargame.messaging.SessionRegistry;
 
 @Service
 public class GameService {
@@ -29,21 +31,23 @@ public class GameService {
 	private ChatService chatService;
 	private PickRandom pickRandom;
 	private GameMessenger messenger;
-	private VoteService voteService;
-	private LiarService liarService;
+	private final VoteService voteService;
+	private final LiarService liarService;
 	private final RoomService roomService;
+	private final SessionRegistry sessionRegistry;
 	private final Map<Integer, TurnTimer> timers = new ConcurrentHashMap<>();
 	
 	public GameService(GameRepository gameRepository, RoleAssigner roleAssigner, ChatService chatService,
-			PickRandom pickRandom, GameMessenger messenger, RoomService roomService) {
+			PickRandom pickRandom, GameMessenger messenger, RoomService roomService, VoteService voteService, LiarService liarService, SessionRegistry sessionRegistry) {
 		this.gameRepository = gameRepository;
 		this.roleAssigner = roleAssigner;
 		this.chatService = chatService;
 		this.pickRandom = pickRandom;
 		this.messenger = messenger;
 		this.roomService = roomService;
-		this.voteService = new VoteService(messenger);
-		this.liarService = new LiarService(messenger);
+		this.voteService = voteService;
+		this.liarService = liarService;
+		this.sessionRegistry = sessionRegistry;
 	}
 
 	public void setGame(Game game) throws SQLException {
@@ -59,8 +63,45 @@ public class GameService {
 			game.setFoolKeyword(pickRandom.pickOtherKeyword(selected));
 		}
 
-		liarService.setLiarManager(game.getLiars(), game.getKeyword());
+		liarService.setLiarManager(game);
 	}
+	
+
+	// 게임 화면 입장
+	// 대기실에서 방장이 시작 → RoomService가 GAME_START(STOMP) → 각자 게임 화면으로 이동
+	// → 게임 화면이 /ws에 접속해서 JOIN_GAME을 보냄 → 사람(봇 제외)이 모두 들어오면 게임 시작
+	// (모두 들어오기 전에 시작하면 늦게 들어온 사람은 역할 안내를 못 받음)
+	public synchronized void joinGame(Player player, Integer roomId) {
+		if (roomId == null) return;
+
+		Room room = roomService.getRoom(roomId);
+		if (room == null || !room.getPlayers().contains(player)) {
+			messenger.sendTo(player, "ERROR", roomId, Map.of("message", "이 방의 참가자가 아닙니다."));
+			return;
+		}
+
+		sessionRegistry.joinRoom(roomId, player);
+
+		// 이미 진행 중인 게임이 있으면 새로 시작하지 않음
+		Game running = gameRepository.findByRoomId(roomId);
+		if (running != null && running.getPhase() != GamePhase.WAITING && running.getPhase() != GamePhase.RESULT) {
+			return;
+		}
+
+		// 봇을 뺀 참가자가 모두 게임 화면에 접속했는지
+		List<Player> members = room.getPlayers();
+		Set<Player> joined = sessionRegistry.getRoomPlayerIds(roomId);
+		long humans = members.stream().filter(p -> !p.isBot()).count();
+		long arrived = members.stream().filter(p -> !p.isBot() && joined.contains(p)).count();
+
+		messenger.broadcast(roomId, "NOTICE", Map.of("message", "게임 화면 접속 " + arrived + " / " + humans));
+
+		if (arrived == humans) {
+			Game game = new Game(roomId, room.getGameMode(), room.getDifficulty(), members);
+			startGame(game);
+		}
+	}
+
 
 	private List<Player> getAlivePlayers(Game game) {
 		List<Player> alive = new ArrayList<>();
@@ -68,11 +109,22 @@ public class GameService {
 			if (p.getStatus() == PlayerStatus.ALIVE)
 				alive.add(p);
 		}
+		
+		//Player 번호 순 정렬
+		for(int i = 0; i<alive.size()-1; i++) {
+			for(int j = i+1; j<alive.size(); j++) {
+				if(alive.get(i).getId() > alive.get(j).getId()) {
+					Player temp = alive.get(i);
+					alive.set(i, alive.get(j));
+					alive.set(j, temp);
+				}
+			}
+		}
 		return alive;
 	}
 
 	private boolean isLiarWinByCount(Game game) {
-		int liarCount = liarService.remainingLiarCount();
+		int liarCount = liarService.remainingLiarCount(game);
 		int citizenCount = getAlivePlayers(game).size() - liarCount;
 		
 		return liarCount > 0 && citizenCount == liarCount;
@@ -149,7 +201,6 @@ public class GameService {
 			player.setChoosingRemain(true);
 
 			messenger.sendTo(player, "REMAIN_CHOICE", game.getRoomId(), Map.of("message", "다시하기 또는 종료하기를 선택해주세요."));
-			// TODO: GameController의 다시하기, 종료하기 요청 처리 연결
 		}
 		
 		try {
@@ -218,11 +269,14 @@ public class GameService {
 				roomService.leaveRoom(roomId, player);
 			} catch(SQLException e) {
 				e.printStackTrace();
+				messenger.sendTo(player, "ERROR", roomId, Map.of("message", "방 퇴장에 실패했습니다."));
 				return;
 			}
 			
 			player.resetForNewGame();
 			player.setChoosingRemain(false);
+			
+			messenger.sendTo(player, "LEAVE_ACCEPTED", roomId, Map.of("message", "방에서 퇴장했습니다." ));
 			
 			if(roomService.getRoom(roomId) == null) {
 				removeGame(roomId);
@@ -310,7 +364,7 @@ public class GameService {
 			}
 			messenger.broadcast(game.getRoomId(), "GAME_START",
 					Map.of("playerIds", playerIds, "gameMode", game.getGameMode().name()));
-			liarService.announceLiarCount(game.getRoomId());
+			liarService.announceLiarCount(game);
 			game.setRound(0);
 			nextRound(game);
 		}
@@ -383,7 +437,7 @@ public class GameService {
 			}
 		}
 
-		voteService.startVote(voters, candidates);
+		voteService.startVote(game, voters, candidates);
 		changePhase(game, GamePhase.VOTING);
 
 		List<Integer> candidateIds = new ArrayList<>();
@@ -445,12 +499,12 @@ public class GameService {
 				return;
 			}
 
-			voteService.handleVote(voter, targetId.intValue());
+			voteService.handleVote(game, voter, targetId.intValue());
 			
-			if(voteService.isAllVoted()) {
+			if(voteService.isAllVoted(game)) {
 				messenger.broadcast(roomId, "NOTICE", Map.of("message", "모든 플레이어가 투표를 완료했습니다."));
 				
-				voteEnd(game,voteService.getTopVoted());
+				voteEnd(game,voteService.getTopVoted(game));
 			}
 
 		}
@@ -490,14 +544,14 @@ public class GameService {
 				return;
 			}
 			
-			if(liarService.hasGuessed(player)) {
+			if(liarService.hasGuessed(game, player)) {
 				messenger.sendTo(player, "ERROR", roomId, Map.of("message", "이미 정답을 입력했습니다."));
 				return;
 			}
 			
 			messenger.broadcast(roomId, "NOTICE", Map.of("message", "Player" + player.getId() + "의 추측: " + answer));
 			
-			GuessResult result = liarService.handleLiarGuess(player, answer);
+			GuessResult result = liarService.handleLiarGuess(game, player, answer);
 			messenger.sendTo(player, "GUESS_ACCEPTED", roomId, Map.of("message", "정답을 입력하였습니다."));
 			
 			if(result == GuessResult.LIAR_WIN) {
@@ -529,7 +583,7 @@ public class GameService {
 		if(liarService.isLiar(target)) {
 			messenger.broadcast(game.getRoomId(), "VOTE_RESULT", Map.of("targetId", target.getId(),"status","REVEALED_LIAR", "message", "Player" + target.getId() + "은(는) 라이어였습니다."));
 			
-			if(liarService.reveal(target)) {
+			if(liarService.reveal(game, target)) {
 				startLiarGuessing(game);
 			}else {
 				nextRound(game);
@@ -565,7 +619,7 @@ public class GameService {
 
 			case VOTING:
 				messenger.broadcast(game.getRoomId(), "NOTICE", Map.of("message", "투표 시간 종료!"));
-				voteEnd(game,voteService.getTopVoted());
+				voteEnd(game,voteService.getTopVoted(game));
 				break;
 				
 
@@ -616,7 +670,6 @@ public class GameService {
 		}
 	}
 
-	// TODO: RoomService에서 마지막 참가자 퇴장으로 방을 삭제할 때 호출
 	public void removeGame(Integer roomId) {
 		if (roomId == null) {
 			return;

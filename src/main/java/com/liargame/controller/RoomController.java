@@ -11,7 +11,7 @@ import com.liargame.dto.CreateRoomDto;
 import com.liargame.dto.JoinRoomDto;
 import com.liargame.dto.RoomDto;
 import com.liargame.model.Player;
-import com.liargame.model.Room;
+import com.liargame.service.GameService;
 import com.liargame.service.RoomService;
 
 // 방과 관련된 클라이언트의 HTTP 요청을 처리하는 Controller
@@ -24,10 +24,11 @@ import com.liargame.service.RoomService;
 public class RoomController {
 
     private final RoomService roomService;
+    private final GameService gameService;
 
-
-    public RoomController(RoomService roomService) {
+    public RoomController(RoomService roomService, GameService gameService) {
         this.roomService = roomService;
+        this.gameService = gameService;
     }
 
 
@@ -47,15 +48,7 @@ public class RoomController {
             @SessionAttribute("player") Player player,
             @RequestBody CreateRoomDto dto)
             throws SQLException {
-
-        // RoomService에 방 생성 요청
-        // 방 정보를 DB에 저장하고 새로운 Room 객체를 생성한다.
-        Room room = roomService.createRoom(player, dto);
-
-        // 생성된 방의 번호를 클라이언트에게 반환한다.
-        // 클라이언트는 해당 번호를 이용하여 대기실로 이동한다.
-
-        return room.getRoomId();
+    	return roomService.createRoom(player, dto);
     }
 
 
@@ -64,7 +57,7 @@ public class RoomController {
     // 로비에서 기존 방의 입장 버튼을 누르면 호출된다.
 
     @PostMapping("/join")
-    public boolean joinRoom(
+    public int joinRoom(
             @SessionAttribute("player") Player player,
             @RequestBody JoinRoomDto dto)
             throws SQLException {
@@ -102,6 +95,10 @@ public class RoomController {
         // 5. WebSocket을 통한 변경 사항 알림
 
         roomService.leaveRoom(roomId, player);
+        
+        if(roomService.getRoom(roomId) == null) {
+        	gameService.removeGame(roomId);
+        }
 
         // 클라이언트는 요청이 정상적으로 완료되면
         // 대기실에서 로비 화면으로 이동한다.
@@ -142,18 +139,6 @@ public class RoomController {
             throws SQLException {
 
         List<RoomDto> result = roomService.getRoomList();
-
-        /*
-        System.out.println(
-            "방 개수: " +
-            (result == null ? "null" : result.size())
-        );
-
-        // 조회한 방 목록을 클라이언트에게 반환한다.
-        // lobby.js에서 반환된 데이터를 이용해 방 목록을 출력한다.
-        /// 
-       
-         */
         return result;
     }
 

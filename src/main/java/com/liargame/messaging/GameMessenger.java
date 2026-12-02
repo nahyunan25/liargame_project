@@ -46,14 +46,6 @@ public class GameMessenger {
 		broadcast(roomId, GameMessageDto.of(type, roomId, data));
 	}
 
-	//===== 접속한 모든 사람에게 (방 목록 갱신 등) =====
-	public void broadcastAll(GameMessageDto message) {
-		String json = toJson(message);
-		for (WebSocketSession s : sessionRegistry.getAllSessions()) {
-			send(s, json);
-		}
-	}
-
 	//===== 서버 콘솔에만 (투표 내역 등 비공개 기록) =====
 	public void log(String msg) {
 		System.out.println("[서버] " + msg);
