@@ -36,13 +36,15 @@ public class ChatClientReceiveThread extends Thread {
 					String phase = msg.substring(6);
 					
 					sendThread.setPhase(phase);
-				}else {
+				} else if (msg.equals("STATUS:SPECTATOR")) {
+				    sendThread.setSpectator(true);}
+				else {
 					System.out.println(msg);
 				}
 			}
+				
 		}catch(IOException e) {
 			System.out.println("서버로 부터 메세지 수신 중 오류 발생: " + e.getMessage());
 		}
 	}
-	
 }

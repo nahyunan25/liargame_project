@@ -53,7 +53,6 @@ public class GameManager {
 	 * liarManager.setGameManager(this); }
 	 */
 
-	// 수정: Room 객체를 전달받음
 	public GameManager(Room room, RoomManager roomManager) {
 		this.room = room;
 		this.roomManager = roomManager;
@@ -61,34 +60,12 @@ public class GameManager {
 		liarManager.setGameManager(this);
 	}
 
-	/*
-	 * 11/22 삭제 //외부에서 호출 -> 담당자에게 넘기기만 public synchronized void join(Player player)
-	 * { players.add(player); player.send("당신은 Player" + player.getId() + "입니다.");
-	 * broadcast("Player" + player.getId() + " 입장 (" + START_PLAYERS + "/" +
-	 * room.getPlayerCount() + ")");
-	 * 
-	 * if (players.size() == START_PLAYERS) { startGame(); } }
-	 */
-	/*
-	 * 기존 코드 => 일부 기능을 다른 클래스로 이동
-	 * 
-	 * public synchronized void join(Player player) { players.add(player);
-	 * 
-	 * // 개인 메시지 => ClientHandler player.send("당신은 Player" + player.getId() +
-	 * "입니다.");
-	 * 
-	 * // 입장 메시지 => RoomManager broadcast("Player" + player.getId() + " 입장 (" +
-	 * players.size() + "/" + START_PLAYERS + ")");
-	 * 
-	 * // 게임 시작 => 방장 요청 시 시작 if (players.size() == START_PLAYERS) { startGame(); }
-	 * }
-	 */
-
 	// ==============startGame==============
 
 	public synchronized void startGame() {// 게임 시작
 		// 수정: Room에 있는 플레이어 목록 복사
 		this.players = new ArrayList<>(room.getPlayers());
+		gameMessenger.setPlayers(players);
 
 		try {
 			setGame();
@@ -101,7 +78,7 @@ public class GameManager {
 
 			return;
 		}
-		sendRoles();
+		
 		liarManager.announceLiarCount();
 
 		round = 0;
@@ -123,30 +100,9 @@ public class GameManager {
 
 		liarManager.setLiarManager(liars, keyword);
 		chatManager.setKeyword(keyword, foolKeyword);
+		gameMessenger.sendRoles(room.getGameMode(), category, keyword, foolKeyword);
 	}
 
-	public void sendRoles() {
-		for (Player p : players) {
-			p.setStatus(PlayerStatus.ALIVE); // 상태 alive로 모두 초기화
-
-			if (room.getGameMode() == GameMode.FOOL) {
-				String playerKeyword;
-				if (p.getRole() == Role.LIAR) {
-					playerKeyword = foolKeyword;
-				} else {
-					playerKeyword = keyword;
-				}
-
-				sendTo(p, "주제: " + category + " / 제시어: " + playerKeyword);
-			} else {
-				if (p.getRole() == Role.LIAR) {
-					sendTo(p, "주제: " + category + " / 당신은 라이어입니다!");
-				} else {
-					sendTo(p, "주제: " + category + " / 제시어: " + keyword);
-				}
-			}
-		}
-	}
 
 	// ===============handle_=================
 
@@ -242,7 +198,25 @@ public class GameManager {
 		}
 	};
 
-	// ===============내부코드=================
+	// ===============단계진행=================
+	private void nextRound() {
+		
+		if(isLiarWinByCount()) {
+			broadcast("남은 시민 수와 라이어 수가 같습니다.");
+			finishGame(Role.LIAR);
+			return;
+		}
+		if (isMaxRoundover(round, maxRound)) { // 최대라운드 끝났을때
+			finishGame(Role.LIAR); // 라이어가 아직 남아 있음 -> 라이어 승리
+			return;
+		}
+		
+		round++;
+		broadcast("" + round + "라운드 시작!");
+		changePhase(GamePhase.CHATTING);
+		chatManager.startChat(getAlivePlayers());
+	}
+	
 	private void startVote() {
 		System.out.println("=============================");
 		changePhase(GamePhase.VOTING);
@@ -255,8 +229,17 @@ public class GameManager {
 				voters.add(p);
 			}
 		}
-		voteManager.startVote(voters, candidates); // voters랑 candidates 생성해서 VoteManager에게 넘겨줌
+		
+		voteManager.startVote(candidates, voters); // voters랑 candidates 생성해서 VoteManager에게 넘겨줌
 		turnTimer.start(GameConfig.VOTE_TIME);
+	}
+	
+	public void startChatTimer() {
+		turnTimer.start(GameConfig.CHAT_TIME);
+	}
+
+	public void stopChatTimer() {
+		turnTimer.stop();
 	}
 
 	private void startVoteResult(List<Player> gettopVoted) {
@@ -283,6 +266,8 @@ public class GameManager {
 		else { // 2. 라이어 지목 실패(Die)
 			broadcast("Player" + target.getId() + "은(는) 시민이였습니다!");
 			target.setStatus(PlayerStatus.DIED);
+			sendTo(target, "STATUS:SPECTATOR");   // ← 추가: 탈락자에게만 잠금 신호
+		    sendTo(target, "탈락했습니다. 게임이 끝날 때까지 관전만 할 수 있습니다.");
 			nextRound();
 		}
 	}
@@ -293,7 +278,6 @@ public class GameManager {
 		turnTimer.start(GameConfig.LIAR_GUESS_TIME);
 	}
 
-	// ============부차적 내부코드==============
 	// 채팅창 자체를 잠그는게 좀 복잡해서 일단 해당 참가자한데 알리는 식으로만 진행
 	private boolean isSpectator(Player player) {
 		if (player.getStatus() == PlayerStatus.DIED) {
@@ -310,24 +294,6 @@ public class GameManager {
 				alive.add(p);
 		}
 		return alive;
-	}
-
-	private void nextRound() {
-		
-		if(isLiarWinByCount()) {
-			broadcast("남은 시민 수와 라이어 수가 같습니다.");
-			finishGame(Role.LIAR);
-			return;
-		}
-		
-		if (isMaxRoundover(round, maxRound)) { // 최대라운드 끝났을때
-			finishGame(Role.LIAR); // 라이어가 아직 남아 있음 -> 라이어 승리
-			return;
-		}
-		round++;
-		broadcast("" + round + "라운드 시작!");
-		changePhase(GamePhase.CHATTING);
-		chatManager.startChat(getAlivePlayers());
 	}
 
 	public boolean isMaxRoundover(int round, int maxRound) {
@@ -367,14 +333,7 @@ public class GameManager {
 		broadcast("PHASE:" + nextPhase.name());
 	}
 
-	public void startChatTimer() {
-		turnTimer.start(GameConfig.CHAT_TIME);
-	}
-
-	public void stopChatTimer() {
-		turnTimer.stop();
-	}
-
+	
 	public void broadcast(String msg) {
 		gameMessenger.broadcast(players, msg);
 	}

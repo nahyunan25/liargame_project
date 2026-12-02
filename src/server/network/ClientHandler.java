@@ -13,6 +13,7 @@ import java.util.Map;
 import server.game.GameManager;
 import server.room.Room;
 import server.room.RoomManager;
+import common.GameConfig;
 import common.Player;
 
 public class ClientHandler extends Thread {
@@ -69,6 +70,7 @@ public class ClientHandler extends Thread {
 			}
 			
 			gameManager = gameManagers.get(room.getRoomId());
+			sendWaitingGuide();
 			
 			gameRequestHandler = new GameRequestHandler(gameManager);
 			
@@ -93,6 +95,7 @@ public class ClientHandler extends Thread {
 						
 						player.send("PHASE:WAITING");
 						player.send("대기실로 이동했습니다.");
+						sendWaitingGuide();
 					} else if(request.equals("2")) {
 						player.send("접속을 종료합니다.");
 						return;
@@ -165,6 +168,16 @@ public class ClientHandler extends Thread {
 				writer.flush();
 			}
 		}
+	}
+	
+	private void sendWaitingGuide() {
+		player.send("===== 대기실 =====");
+		if (player.equals(room.getHost())) {
+			player.send("방장입니다. " + GameConfig.MIN_PLAYERS + "명 이상 모이면 '시작'을 입력해 게임을 시작하세요.");
+		} else {
+			player.send("방장이 '시작'을 입력하면 게임이 시작됩니다. 잠시 기다려주세요.");
+		}
+		player.send("게임 시작 전까지 입력한 내용은 대기실 채팅으로 전송됩니다.");
 	}
 	
 	//서버에 메세지 출력
