@@ -6,6 +6,7 @@ public class RoomDto {
 	
 	private int roomId;
 	private RoomState state;
+	private Player host;
 	private String title;
 	private GameMode gameMode;
 	private Difficulty difficulty;
@@ -26,6 +27,12 @@ public class RoomDto {
 	}
 	public void setState(RoomState state) {
 		this.state = state;
+	}
+	public Player getHost() {
+		return host;
+	}
+	public void setHost(Player host) {
+		this.host = host;
 	}
 	public String getTitle() {
 		return title;
