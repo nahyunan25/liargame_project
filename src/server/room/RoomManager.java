@@ -6,14 +6,12 @@ import java.util.List;
 import common.Difficulty;
 import common.GameMode;
 import common.Player;
-import server.game.GameManager;
 import server.room.Room;
 import server.room.RoomService;
 import common.dto.RoomDto;
 
 public class RoomManager {
 	private RoomService roomService;
-	private GameManager gameManager;
 	private RoomChatManager roomChatManager = new RoomChatManager();
 	
 	public RoomManager(RoomService roomService) {
