@@ -20,7 +20,10 @@ public class StompConfig implements WebSocketMessageBrokerConfigurer {
 	@Override
 	public void registerStompEndpoints(StompEndpointRegistry registry) {
 		registry.addEndpoint("/ws-stomp")
-				.addInterceptors(new HttpSessionHandshakeInterceptor(List.of("player")));
+				.addInterceptors(new HttpSessionHandshakeInterceptor(List.of("player")))
+				.setAllowedOriginPatterns(                                  // ← 추가
+		                    "https://liargameproject-production.up.railway.app", // 배포 주소
+		                    "http://localhost:8080");                           // 로컬 개발
 	}
 
 	@Override
